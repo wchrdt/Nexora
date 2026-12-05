@@ -35,7 +35,10 @@ try {
   }
 
   if ($comp -eq 'zapret') {
-    $asset = $rel.assets | Where-Object { $_.name -like '*.zip' } | Select-Object -First 1
+    # берём zip-архивы релиза; сначала самый похожий на сам набор, остальные — запасные
+    $zips = @($rel.assets | Where-Object { $_.name -like '*.zip' } |
+      Sort-Object @{ Expression = { if ($_.name -match 'zapret|discord|youtube') { 0 } else { 1 } } })
+    $asset = $zips | Select-Object -First 1
   } else {
     $asset = $rel.assets | Where-Object { $_.name -eq 'TgWsProxy_windows.exe' } | Select-Object -First 1
   }
@@ -67,53 +70,8 @@ try {
     if ($foreign.Count -eq 0) { & sc.exe stop WinDivert 2>$null | Out-Null }
     Start-Sleep -Milliseconds 400
 
-    $x = Join-Path $tmp 'x'
-    Expand-Archive -Path $file -DestinationPath $x -Force
-    $w = Get-ChildItem -Path $x -Recurse -Filter winws.exe -ErrorAction SilentlyContinue | Select-Object -First 1
-    if ($null -eq $w) { throw 'в архиве нет bin\winws.exe' }
-    $src = Split-Path -Parent (Split-Path -Parent $w.FullName)
-
-    # новый набор собираем рядом со старым; старый удаляем только после успешной замены
-    $new = $root + '.new'
-    $old = $root + '.old'
-    if (Test-Path $new) { Remove-Item -Path $new -Recurse -Force -ErrorAction SilentlyContinue }
-    if (Test-Path $old) { Remove-Item -Path $old -Recurse -Force -ErrorAction SilentlyContinue }
-    New-Item -ItemType Directory -Path $new -Force | Out-Null
-    Copy-Item -Path (Join-Path $src '*') -Destination $new -Recurse -Force
-    if (-not (Test-Path (Join-Path $new 'bin\winws.exe'))) { throw 'новый набор неполный (нет bin\winws.exe), старый оставлен без изменений' }
-
-    # свои списки (*user*.txt) переживают обновление
-    $newLists = Join-Path $new 'lists'
-    if (-not (Test-Path $newLists)) { New-Item -ItemType Directory -Path $newLists -Force | Out-Null }
-    $oldLists = Join-Path $root 'lists'
-    if (Test-Path $oldLists) {
-      Get-ChildItem -Path $oldLists -Filter '*user*.txt' -ErrorAction SilentlyContinue | Copy-Item -Destination $newLists -Force
-    }
-
-    # замена: старое переименовываем, новое ставим на место; если не вышло, возвращаем старое
-    if (Test-Path $root) { Rename-Item -Path $root -NewName (Split-Path $old -Leaf) -ErrorAction Stop }
-    try {
-      Rename-Item -Path $new -NewName (Split-Path $root -Leaf) -ErrorAction Stop
-    } catch {
-      if ((Test-Path $old) -and -not (Test-Path $root)) { Rename-Item -Path $old -NewName (Split-Path $root -Leaf) -ErrorAction SilentlyContinue }
-      throw
-    }
-    Remove-Item -Path $old -Recurse -Force -ErrorAction SilentlyContinue
-  } else {
-    # только наш процесс (из папки Nexora); чужие копии с таким же именем не трогаем
-    Get-Process -Name TgWsProxy_windows -ErrorAction SilentlyContinue |
-      Where-Object { $_.Path -and $_.Path.StartsWith($root, [StringComparison]::OrdinalIgnoreCase) } |
-      Stop-Process -Force -ErrorAction SilentlyContinue
-    Start-Sleep -Milliseconds 300
-    New-Item -ItemType Directory -Path $root -Force | Out-Null
-    Copy-Item -Path $file -Destination (Join-Path $root 'TgWsProxy_windows.exe') -Force
-  }
-
-  Set-Content -Path $verFile -Value $tag -Encoding ASCII
-  Out-Json @{ ok = $true; updated = $true; version = $tag; previous = $cur; verified = $verified }
-} catch {
-  Out-Json @{ ok = $false; err = [string]$_.Exception.Message }
-} finally {
-  if ($tmp -and (Test-Path $tmp)) { Remove-Item -Path $tmp -Recurse -Force -ErrorAction SilentlyContinue }
-  if ($new -and (Test-Path $new)) { Remove-Item -Path $new -Recurse -Force -ErrorAction SilentlyContinue }
-}
+    # проверяем, что winws.exe вообще есть внутри архива (иначе это не тот zip)
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $inZip = $false
+    $zr = [System.IO.Compression.ZipFile]::OpenRead($file)
+    try { $inZ
