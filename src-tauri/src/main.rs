@@ -1116,6 +1116,7 @@ fn start_threads(app: AppHandle, st: Arc<AppState>) {
     thread::spawn(move || {
         let mut last = false;
         let mut last_geo = false;
+        let mut last_pos = (i32::MIN, i32::MIN);
         let mut tick: u32 = 0;
         loop {
             thread::sleep(Duration::from_millis(50));
@@ -1125,6 +1126,12 @@ fn start_threads(app: AppHandle, st: Arc<AppState>) {
                     let r = *st.rect.lock().unwrap();
                     let x = (c.x - p.x as f64) / sf;
                     let y = (c.y - p.y as f64) / sf;
+                    /* позиция курсора для персонажа на острове: только когда мышь сдвинулась */
+                    let pos = (x as i32, y as i32);
+                    if pos != last_pos {
+                        last_pos = pos;
+                        let _ = app.emit("cursor:pos", json!({ "x": pos.0, "y": pos.1 }));
+                    }
                     r[2] > 0.0 && x >= r[0] - 4.0 && x <= r[0] + r[2] + 4.0 && y >= r[1] - 4.0 && y <= r[1] + r[3] + 4.0
                 }
                 _ => false,

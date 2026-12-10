@@ -814,6 +814,7 @@ return (Date.now()-window.__t0>9000)?JSON.stringify({d:''}):'';
     onLevel: fn => on('audio:level', fn),
     /* курсор над островом (по данным Rust: окно музыки лежит поверх острова) */
     onCursor: fn => on('cursor:inside', fn),
+    onCursorPos: fn => on('cursor:pos', fn),
     onMediaState: fn => on('media:state', fn),
 
     clipRead: () => inv('clip_read'),

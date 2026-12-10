@@ -40,12 +40,14 @@ html.native .island{backdrop-filter:none}
 .tchip{padding:7px 12px;border-radius:99px;background:rgba(0,0,0,.55);color:#fff;font-size:12px;border:1px solid rgba(255,255,255,.16);backdrop-filter:blur(10px)}
 
 /* остров */
+.island:not(.expanded) .panel{visibility:hidden;opacity:0;transition:none}   /* на сворачивании содержимое (эмодзи, вкладки) пропадает сразу: пока остров сжимался, оно рисовалось «кашей» и оставляло глаза-призраки */
+.eye{translate:var(--lx,0px) var(--ly,0px)}
+.char-emoji{display:inline-block;transform-origin:50% 55%}
 :root{--spring:linear(0,.11,.34,.58,.78,.92,1.01,1.04,1.045,1.035,1.02,1.01,1,.996,.998,1)}
 .stage{position:fixed;inset:0;z-index:20;pointer-events:none}
 .island{position:absolute;left:50%;top:var(--top);transform:translateX(-50%) scale(var(--scale));transform-origin:top center;
   width:var(--pill-w);height:var(--pill-h);border-radius:var(--radius);overflow:visible;pointer-events:auto;
   background:color-mix(in srgb,var(--bg) calc(var(--opacity)*100%),transparent);
-  backdrop-filter:blur(var(--blur)) saturate(1.4);
   border:1px solid color-mix(in srgb,var(--accent) 22%,var(--line));
   box-shadow:0 18px 50px -18px #000,0 0 30px -10px color-mix(in srgb,var(--accent) 50%,transparent),inset 0 1px 0 rgba(255,255,255,.06);
   transition:width var(--speed) var(--spring),height var(--speed) var(--spring),border-radius var(--speed) var(--ease),background .3s,border-color .3s}
@@ -58,6 +60,8 @@ html[data-season="autumn"]{--season-grad:linear-gradient(160deg,rgba(230,120,60,
 html[data-season] .island{background-image:var(--season-grad,none)}
 .island.expanded{width:min(var(--w),96vw);height:min(var(--h),calc(100vh - var(--top) - 20px));border-radius:26px}
 .island.alert{width:min(560px,94vw);height:82px;border-radius:30px}
+/* сворачивание БЕЗ пружинного «перелёта»: раньше остров на сворачивании сначала вылетал за размер пилюли, а жидкий силуэт гнался за ним и оставлял «призраки» */
+.island:not(.expanded):not(.alert){transition:width var(--speed) cubic-bezier(.3,.7,.2,1),height var(--speed) cubic-bezier(.3,.7,.2,1),border-radius var(--speed) var(--ease),background .3s,border-color .3s}
 .island.recording{border-color:var(--red);box-shadow:0 0 34px -8px var(--red)}
 /* ВОЛНА: пока она включена (свёрнутый остров), весь силуэт острова - фон, рамка и волна внизу - рисуется ОДНОЙ формой (drawLiquid),
    поэтому стыков, ступенек и двойного затемнения в углах нет. Собственные фон и рамка острова на это время прозрачны. */
@@ -69,12 +73,13 @@ html[data-season] .island{background-image:var(--season-grad,none)}
   background-position:center calc(50% - 9px);   /* -9px = половина добавленных 18px: картинка стоит ровно как на острове */
   opacity:var(--bg-op,.35)}
 /* .wv ставит drawLiquid, когда силуэт реально нарисован: без него остров остаётся с обычными фоном и рамкой (никаких «пропаданий») */
-.island.wave.wv:not(.expanded){background-color:transparent;background-image:none;border-color:transparent}
-.island.wave.wv:not(.expanded)::before{display:none}
-.island.wave .liquid-bg{opacity:1}
+.island:is(.wave,.bub).wv:not(.expanded){background-color:transparent;background-image:none;border-color:transparent}
+.island:is(.wave,.bub).wv:not(.expanded)::before{display:none}
+.island:is(.wave,.bub) .liquid-bg{opacity:1}
 .island.expanded .liquid-bg{opacity:0}
 .liquid .ll{fill:none;stroke:url(#lqGrad);stroke-width:1px;filter:drop-shadow(0 4px 6px color-mix(in srgb,var(--accent) 45%,transparent))}
-.island.wave .liquid{opacity:1}
+.island:is(.wave,.bub) .liquid{opacity:1}
+.island.bub:not(.wave) .liquid .ll{opacity:0}   /* пузырь без музыки: яркой линии волны нет, только форма и рамка */
 .island.expanded .liquid{opacity:0}
 
 /* ТЕМА «ЖИДКОЕ СТЕКЛО» (в духе iOS Liquid Glass). Окно прозрачное, настоящего размытия рабочего стола у WebView2 нет,
@@ -123,6 +128,36 @@ html[data-theme="glass"] .pill-call,html[data-theme="glass"] .pill-alert{text-sh
 .char.alarm .eye{height:17px;background:var(--amber);animation:alarm .35s ease infinite}
 @keyframes alarm{50%{transform:scale(1.18)}}
 .char-emoji{font-size:20px;line-height:1}
+/* ---- живой персонаж: глаза моргают, зрачки и головы следят за курсором (двигает JS), остальное - лёгкие движения на CSS ---- */
+.char .eye{animation:blink 5.5s infinite}
+.char .eye:nth-child(2){animation-delay:.02s}
+@keyframes blink{0%,92%,100%{transform:scaleY(1)}95%{transform:scaleY(.1)}}
+.ball{display:block;position:relative;width:13px;height:17px;border-radius:50%;background:#f4f4f5;box-shadow:inset 0 -1px 2px rgba(0,0,0,.25);animation:blink 6s infinite}
+.ball:nth-child(2){animation-delay:.02s}
+.pup{position:absolute;left:50%;top:50%;width:6px;height:7px;margin:-3.5px 0 0 -3px;border-radius:50%;background:#18181b;translate:var(--lx,0px) var(--ly,0px)}
+.fx-head{animation:headblink 5s infinite}
+@keyframes headblink{0%,93%,100%{scale:1 1}96%{scale:1 .88}}
+.fx-invade{animation:invade 1.1s steps(1) infinite}
+@keyframes invade{0%{translate:-2px 0}50%{translate:2px 0}}
+.fx-float{animation:floaty 2.8s ease-in-out infinite}
+@keyframes floaty{50%{translate:0 -3px}}
+.fx-spin{animation:fxspin 14s linear infinite}
+.fx-spin2{animation:fxspin 3.2s linear infinite}
+@keyframes fxspin{to{rotate:360deg}}
+.fx-twinkle{animation:twinkle 2.6s ease-in-out infinite}
+@keyframes twinkle{50%{scale:.84;rotate:14deg}}
+.fx-flame{transform-origin:50% 90%;animation:flame .9s ease-in-out infinite}
+@keyframes flame{0%,100%{scale:1 1;rotate:-3deg}35%{scale:.93 1.09;rotate:3deg}70%{scale:1.04 .96;rotate:-1deg}}
+.fx-drip{animation:drip 1.8s ease-in-out infinite}
+@keyframes drip{0%,100%{translate:0 -1px;scale:1 1}55%{translate:0 2px;scale:1.06 .9}}
+.island.music .fx-beat{animation:beat .55s ease-in-out infinite}
+@keyframes beat{50%{scale:1.18}}
+.fx-hover{animation:rhover 1.7s ease-in-out infinite}
+@keyframes rhover{50%{translate:0 -1.5px}}
+.fx-sway{transform-origin:50% 25%;animation:sway 3s ease-in-out infinite}
+@keyframes sway{0%,100%{rotate:-5deg}50%{rotate:5deg}}
+.fx-rock{transform-origin:50% 100%;animation:rock 4s ease-in-out infinite}
+@keyframes rock{0%,100%{rotate:-9deg}50%{rotate:9deg}}
 .pill-center{flex:1;display:flex;align-items:center;justify-content:center;gap:12px;font-size:13px;font-weight:600;min-width:0}
 .pill-center .w{color:var(--amber);display:flex;align-items:center;gap:4px}
 .pill-right{display:flex;align-items:center;gap:8px;flex:none}
@@ -1275,6 +1310,12 @@ function renderGlass(){
   box.style.display=S.theme==='glass'?'':'none';
   $('#glassControls').innerHTML=GLASS.map(([k,l,min,max,step])=>`<div class="setting"><label>${l}</label><input type="range" data-lg="${k}" min="${min}" max="${max}" step="${step}" value="${c[k]}"><output>${c[k].toFixed(2)}</output></div>`).join('');
 }
+/* после сворачивания WebView2 мог оставить на экране «призрак» старого кадра: заставляем перерисовать окно целиком */
+document.addEventListener('transitionend',e=>{
+  if(e.target.id!=='island'||e.propertyName!=='width')return;
+  const s=document.querySelector('.stage');s.style.opacity='.999';
+  requestAnimationFrame(()=>requestAnimationFrame(()=>{s.style.opacity='';}));
+});
 function applyCfg(){
   const r=document.documentElement.style;
   const seasonK=seasonNow(),acc=seasonK?SEASONS[seasonK].accent:S.accent;
@@ -1333,6 +1374,7 @@ function collapse(){
   try{if(LY.open){LY.open=false;$('#lyrics').classList.remove('open');$('#lyExpand').textContent='Развернуть текст ▾';}}catch(e){}
   lyxSync();   /* в свёрнутом острове текст песни не показывается: сворачиваем и «развёрнутый» вид */
   try{syncMusicWin(true);}catch(e){}   /* окно музыки уходит за экран вместе со сворачиванием */
+  fxKick();
 }
 function hit(inside){if(API)API.hit(inside);}
 function setTab(t){
@@ -1482,17 +1524,80 @@ document.addEventListener('pointercancel',()=>{netPress=false;},true);
 island.addEventListener('pointerdown',e=>{if(S.sticky&&!e.target.closest('#netBox'))setSticky(false);},true);
 
 /* ---------- персонаж ---------- */
+/* персонаж следит за мышкой: глаза смещаются, звери поворачивают голову, призрак тянется, ракета целится */
+/* ---------- живой персонаж и «пузырь» ---------- */
+const FX={lx:0,ly:0,ang:0,bub:0,bx:0,wasBub:false,run:false,t:0,until:0,id:0};
+const LOOK_HEAD=['🐱','🐶','🦊','🐸','🐼','🤖','🎃','🦄'];   /* эти поворачивают голову к курсору (псевдо-3D) */
+const CHAR_FX={'👾':'fx-invade','👻':'fx-float','☀️':'fx-spin','🌀':'fx-spin2','⭐':'fx-twinkle','🔥':'fx-flame','💧':'fx-drip','🎧':'fx-beat','🚀':'fx-hover','🐙':'fx-sway','🌙':'fx-rock'};
+let lookAt=null;
 function renderChar(){
-  const c=$('#char');
-  if(S.character==='eyes')c.innerHTML='<span class="eye"></span><span class="eye"></span>';
-  else c.innerHTML=`<span class="char-emoji">${S.character}</span>`;
+  const c=$('#char'),ch=S.character;
+  c.dataset.ch=ch;
+  if(ch==='eyes')c.innerHTML='<span class="eye"></span><span class="eye"></span>';
+  else if(ch==='👀')c.innerHTML='<span class="ball"><i class="pup"></i></span><span class="ball"><i class="pup"></i></span>';
+  else c.innerHTML=`<span class="char-emoji ${LOOK_HEAD.includes(ch)?'fx-head':(CHAR_FX[ch]||'')}">${ch}</span>`;
+  c.style.removeProperty('--lx');c.style.removeProperty('--ly');
+  FX.lx=FX.ly=0;fxKick();
 }
-document.addEventListener('mousemove',e=>{
-  if(S.character!=='eyes'||S.expanded)return;
-  const r=island.getBoundingClientRect(),cx=r.left+r.width/2,cy=r.top+r.height/2;
-  const dx=clamp((e.clientX-cx)/120,-1,1),dy=clamp((e.clientY-cy)/120,-1,1);
-  $$('#char .eye').forEach(eye=>eye.style.transform=`translate(${dx*3}px,${dy*2}px)`);
-});
+/* применяет взгляд к персонажу; возвращает true, пока анимация ещё не дошла до цели */
+function applyLook(c,T,kk){
+  const x=FX.lx,y=FX.ly,ch=S.character;
+  if(ch==='eyes'){c.style.setProperty('--lx',(x*4).toFixed(2)+'px');c.style.setProperty('--ly',(y*3).toFixed(2)+'px');return false;}
+  if(ch==='👀'){c.style.setProperty('--lx',(x*3).toFixed(2)+'px');c.style.setProperty('--ly',(y*4).toFixed(2)+'px');return false;}
+  const e=c.firstElementChild;if(!e||!e.classList.contains('char-emoji'))return false;
+  if(LOOK_HEAD.includes(ch)){
+    e.style.transform=`perspective(80px) rotateY(${(x*30).toFixed(1)}deg) rotateX(${(-y*20).toFixed(1)}deg) rotate(${(x*4).toFixed(1)}deg) translate(${(x*1.6).toFixed(2)}px,${(y*1.2).toFixed(2)}px)`;
+  }else if(ch==='👻'){
+    e.style.transform=`translate(${(x*4).toFixed(2)}px,${(y*3).toFixed(2)}px)`;
+  }else if(ch==='🚀'){
+    const target=Math.atan2(T.dy,T.dx)*180/Math.PI+45;
+    const da=((target-FX.ang+540)%360)-180;FX.ang+=da*kk;
+    e.style.transform=`rotate(${FX.ang.toFixed(1)}deg)`;
+    return Math.abs(da)>.4;
+  }
+  return false;
+}
+function fxKick(){
+  const n=performance.now();
+  FX.until=n+1800;
+  if(FX.run&&n-FX.t<500)return;   /* цикл жив */
+  FX.run=true;FX.t=n;const id=++FX.id;requestAnimationFrame(t=>fxFrame(t,id));
+}
+function fxFrame(now,id){
+  if(id!==FX.id)return;
+  const dt=Math.min(.05,Math.max(.001,(now-FX.t)/1000));FX.t=now;
+  let busy=false;
+  /* 1. персонаж: плавно смотрит на курсор */
+  const c=$('#char');
+  if(c&&lookAt&&!S.expanded){
+    const b=c.getBoundingClientRect();
+    const dx=lookAt.x-(b.left+b.width/2),dy=lookAt.y-(b.top+b.height/2),d=Math.hypot(dx,dy)||1,k=Math.min(1,d/160);
+    const T={x:dx/d*k,y:dy/d*k,dx,dy},kk=1-Math.exp(-dt*14);
+    FX.lx+=(T.x-FX.lx)*kk;FX.ly+=(T.y-FX.ly)*kk;
+    if(Math.abs(T.x-FX.lx)+Math.abs(T.y-FX.ly)>.004)busy=true;
+    if(applyLook(c,T,kk))busy=true;
+  }
+  /* 2. «пузырь»: нижний край пилюли тянется к курсору, как выпуклость на панели задач */
+  let tgt=0,tx=FX.bx;
+  if(S.liquid&&!S.expanded&&lookAt&&!island.classList.contains('alert')){
+    const r=island.getBoundingClientRect(),W=island.offsetWidth;
+    if(W&&lookAt.y>=r.top-6){
+      const s=r.width/W||1,lx=(lookAt.x-r.left)/s,below=(lookAt.y-r.bottom)/s;
+      const ox=Math.max(0,Math.abs(lx-W/2)-W/2),oy=Math.max(0,below);
+      tgt=Math.max(0,1-Math.hypot(ox,oy*1.2)/120);tgt=tgt*tgt*(3-2*tgt);
+      tx=Math.max(34,Math.min(W-34,lx));
+    }
+  }
+  if(FX.bub<.01)FX.bx=tx;
+  FX.bub+=(tgt-FX.bub)*(1-Math.exp(-dt*(tgt>FX.bub?14:9)));
+  FX.bx+=(tx-FX.bx)*(1-Math.exp(-dt*18));
+  if(tgt===0&&FX.bub<.004)FX.bub=0;
+  if(FX.bub>0||tgt>0)busy=true;
+  if((FX.bub>0||FX.wasBub)&&!vizOn())drawLiquid(now);   /* пока играет музыка, силуэт рисует основной цикл */
+  FX.wasBub=FX.bub>0;
+  if(busy||now<FX.until)requestAnimationFrame(t=>fxFrame(t,id));else FX.run=false;
+}
+document.addEventListener('mousemove',e=>{if(!API){lookAt={x:e.clientX,y:e.clientY};fxKick();}});
 function charState(st){
   const c=$('#char');c.classList.remove('think','happy','alarm');
   if(st)c.classList.add(st);
@@ -2734,11 +2839,22 @@ function keepAudioAlive(){
 function peakUpd(f){let mx=0;for(let i=0;i<f.length;i++)if(f[i]>mx)mx=f[i];lqPeak=Math.max(60,lqPeak*.9975,mx);}
 function vizOn(){return !!(S.music.playing||(LV.at&&Date.now()-LV.at<1500&&!LV.silent));}   /* волна идёт, если играет трек ИЛИ реально слышен звук */
 const liqSz={w:0,h:0};
-let lqPrev=[],lqT=0,lqPhase=0;
-try{new ResizeObserver(()=>{liqSz.w=island.clientWidth;liqSz.h=island.clientHeight;}).observe(island);}catch(e){}
+let lqPrev=[],lqT=0,lqPhase=0,liqChangedAt=0,liqKickT=0;
+/* «встряхнуть» перерисовку прозрачного окна: на некоторых системах после анимации остаются кадры-призраки */
+function kickRepaint(){const st=document.querySelector('.stage');if(!st)return;st.style.opacity='.999';requestAnimationFrame(()=>requestAnimationFrame(()=>{st.style.opacity='';}));}
+try{new ResizeObserver(()=>{
+  liqSz.w=island.clientWidth;liqSz.h=island.clientHeight;
+  liqChangedAt=performance.now();
+  clearTimeout(liqKickT);liqKickT=setTimeout(()=>{if(!S.expanded)kickRepaint();},260);
+}).observe(island);}catch(e){}
 function drawLiquid(t){
   const pl=$('#liquidLine'),po=$('#liquidOutline'),pc=$('#liquidClipPath');
-  if(!S.liquid||!island.classList.contains('wave')||S.expanded){pl.setAttribute('d','');po.setAttribute('d','');pc.setAttribute('d','');island.classList.remove('wv');return;}
+  const waveOn=!!(S.liquid&&island.classList.contains('wave')),bubOn=!!(S.liquid&&FX.bub>.004);
+  /* пока остров меняет размер (раскрытие, сворачивание, строка текста), силуэт не рисуем: остаются обычные фон и рамка.
+     Раньше силуэт включался сразу на сворачивании и «гнался» за сжимающимся островом - отсюда призраки и двойные рамки */
+  const settled=performance.now()-liqChangedAt>180;
+  if((!waveOn&&!bubOn)||S.expanded||!settled){pl.setAttribute('d','');po.setAttribute('d','');pc.setAttribute('d','');island.classList.remove('wv');island.classList.remove('bub');return;}
+  island.classList.toggle('bub',!waveOn);
   const N=36,pts=[];   /* точки волны: [u 0..1 вдоль нижней кромки, d - опускание вниз в px] */
   const f=getFreq();
   if(f)peakUpd(f);
@@ -2750,9 +2866,9 @@ function drawLiquid(t){
     let a;
     if(f){a=Math.min(12,(f[Math.floor(u*f.length*.6)]||0)/lqPeak*10);}
     else a=(Math.sin(lqPhase/260+u*9)*.5+.5)*5+(Math.sin(lqPhase/150-u*17)*.5+.5)*3;
-    const goal=a*lg.wave,prev=lqPrev[i]??goal;
+    const goal=waveOn?a*lg.wave:0,prev=lqPrev[i]??goal;
     lqPrev[i]=prev+(goal-prev)*follow;
-    pts.push([u,(1.5+lqPrev[i])*env]);
+    pts.push([u,waveOn?(1.5+lqPrev[i])*env:0]);
   }
   /* координаты - в рамке острова (border-box): у острова рамка 1px, поэтому он на 2px больше своей внутренней области */
   const Wb=(liqSz.w||island.clientWidth)+2,Hb=(liqSz.h||island.clientHeight)+2;
@@ -2761,7 +2877,9 @@ function drawLiquid(t){
   R=Math.max(6,Math.min(R,Hb/2,Wb/2));
   const F=v=>v.toFixed(2);
   const wave=(x0,x1,yb,rev)=>{   /* кривая по нижней кромке: слева направо или (rev) справа налево, стартовая точка не включена */
-    let a=pts.map(p=>[x0+p[0]*(x1-x0),yb+p[1]]);if(rev)a=a.reverse();
+    /* пузырь: гауссова выпуклость вниз под курсором */
+    const BH=11*FX.bub,sg=30+16*FX.bub;
+    let a=pts.map(p=>{const x=x0+p[0]*(x1-x0);return [x,yb+Math.min(16,p[1]+(BH>.05?BH*Math.exp(-Math.pow((x-FX.bx)/sg,2)):0))];});if(rev)a=a.reverse();
     let d='';
     for(let i=1;i<a.length;i++){const m=[(a[i-1][0]+a[i][0])/2,(a[i-1][1]+a[i][1])/2];d+='Q'+F(a[i-1][0])+' '+F(a[i-1][1])+' '+F(m[0])+' '+F(m[1])+' ';}
     return d+'L'+F(a[a.length-1][0])+' '+F(a[a.length-1][1])+' ';
@@ -3972,6 +4090,7 @@ if(API){
   API.onClip(c=>addClip(c.text));
   API.onClipImage(c=>addClip('','image',`Изображение ${c.w}×${c.h}`,c.dataUrl));
   API.onToggle(v=>{const want=(v===undefined||v===null)?!S.expanded:!!v;want?expand():collapse();});   /* из Rust пустое событие приходит как null: раньше это всегда означало «свернуть» */
+  if(API.onCursorPos)API.onCursorPos(p=>{lookAt=p;fxKick();});
   if(API.onCursor)API.onCursor(v=>{curInside=!!v;if(!v&&S.expanded)scheduleCollapse();});
   if(API.onMouseDown)API.onMouseDown(()=>{if(S.sticky&&!curInside){musicHold=false;musicOutSince=0;setSticky(false);scheduleCollapse();}});   /* клик вне острова: «залипание» снято, остров сворачивается */
   API.onPalette(openPalette);
