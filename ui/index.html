@@ -2730,7 +2730,7 @@ function keepAudioAlive(){
   }catch(e){}
   if(API&&API.loopbackStart&&!LB.ok&&!LB.busy&&Date.now()>LB.nextTry){LB.nextTry=Date.now()+60000;Promise.resolve(API.loopbackStart()).catch(()=>{});}
 }
-function peakUpd(f){let mx=0;for(let i=0;i<f.length;i++)if(f[i]>mx)mx=f[i];lqPeak=Math.max(60,lqPeak*.995,mx);}
+function peakUpd(f){let mx=0;for(let i=0;i<f.length;i++)if(f[i]>mx)mx=f[i];lqPeak=Math.max(60,lqPeak*.9975,mx);}
 function vizOn(){return !!(S.music.playing||(LV.at&&Date.now()-LV.at<1500&&!LV.silent));}   /* волна идёт, если играет трек ИЛИ реально слышен звук */
 const liqSz={w:0,h:0};
 let lqPrev=[],lqT=0,lqPhase=0;
@@ -3754,7 +3754,7 @@ function loop(t){
   if(acc>=1){acc=0;tickTimer(1);S.reminders.forEach(r=>{if(Date.now()>r.at){showAlert('🔔','Напоминание',r.text);r.at=Date.now()+86400000;}});}
   if(t-lastKeep>2000){lastKeep=t;keepAudioAlive();}
   const on=vizOn();
-  if(on?t-lastDraw<33:t-lastDraw<900)return;
+  if(on?t-lastDraw<15:t-lastDraw<900)return;   /* до 60+ кадров в секунду */
   lastDraw=t;
   const d=new Date();if(!island.classList.contains('recording')){const tm=d.toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'});if(tm!==lastTime){lastTime=tm;$('#pillTime').textContent=tm;}}
   const wt=S.weather.icon+' '+S.weather.temp+'°';if(wt!==lastW){lastW=wt;$('#pillWeather').textContent=wt;}
