@@ -82,26 +82,26 @@ html[data-season] .island{background-image:var(--season-grad,none)}
 html[data-theme="glass"]{
   --bg:#1b1b26;--panel:rgba(255,255,255,.07);--card:rgba(255,255,255,.09);--card2:rgba(255,255,255,.15);--line:rgba(255,255,255,.22);
   --text:#fff;--muted:rgba(255,255,255,.76);--dim:rgba(255,255,255,.48);
-  --glass-a:calc(var(--opacity)*.36);
-  --glass-base:color-mix(in srgb,#262634 calc(var(--glass-a)*100%),transparent);
-  --glass-fill:linear-gradient(135deg,rgba(255,255,255,.24) 0%,rgba(255,255,255,.08) 32%,rgba(255,255,255,.03) 60%,rgba(255,255,255,.15) 100%);
+  --glass-a:calc(var(--opacity)*var(--lg-fill,.36));
+  --glass-base:color-mix(in srgb,color-mix(in srgb,var(--accent) calc(var(--lg-tint,0)*100%),#262634) calc(var(--glass-a)*100%),transparent);
+  --glass-fill:linear-gradient(135deg,rgba(255,255,255,calc(.24*var(--lg-gloss,1))) 0%,rgba(255,255,255,calc(.08*var(--lg-gloss,1))) 32%,rgba(255,255,255,calc(.03*var(--lg-gloss,1))) 60%,rgba(255,255,255,calc(.15*var(--lg-gloss,1))) 100%);
 }
 html[data-theme="glass"] .island{
   background-color:var(--glass-base);background-image:var(--glass-fill),var(--season-grad,none);
-  border:1px solid rgba(255,255,255,.34);
+  border:1px solid rgba(255,255,255,calc(.34*var(--lg-edge,1)));
   box-shadow:0 18px 40px -14px rgba(0,0,0,.6),0 2px 12px rgba(0,0,0,.28),0 0 28px -12px color-mix(in srgb,var(--accent) 60%,transparent);
 }
-html[data-theme="glass"] .island::before{filter:saturate(1.6) contrast(1.05)}
+html[data-theme="glass"] .island::before{filter:saturate(var(--lg-sat,1.6)) contrast(1.05)}
 /* блик и кромка лежат ПОВЕРХ картинки фона, поэтому с фоном остаётся ощущение стекла */
 html[data-theme="glass"] .island::after{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;z-index:0;
-  background:radial-gradient(120% 80% at 14% -18%,rgba(255,255,255,.34),transparent 58%),radial-gradient(90% 70% at 92% 125%,rgba(255,255,255,.16),transparent 62%);
-  box-shadow:inset 0 1.5px 1px rgba(255,255,255,.7),inset 0 -1.5px 2px rgba(255,255,255,.22),inset 1.5px 0 1px rgba(255,255,255,.28),inset -1.5px 0 1px rgba(255,255,255,.2),inset 0 0 26px rgba(255,255,255,.1)}
+  background:radial-gradient(120% 80% at 14% -18%,rgba(255,255,255,calc(.34*var(--lg-gloss,1))),transparent 58%),radial-gradient(90% 70% at 92% 125%,rgba(255,255,255,calc(.16*var(--lg-gloss,1))),transparent 62%);
+  box-shadow:inset 0 1.5px 1px rgba(255,255,255,calc(.7*var(--lg-edge,1))),inset 0 -1.5px 2px rgba(255,255,255,calc(.22*var(--lg-edge,1))),inset 1.5px 0 1px rgba(255,255,255,calc(.28*var(--lg-edge,1))),inset -1.5px 0 1px rgba(255,255,255,calc(.2*var(--lg-edge,1))),inset 0 0 26px rgba(255,255,255,calc(.1*var(--lg-edge,1)))}
 html[data-theme="glass"] .island.wave.wv:not(.expanded)::after{display:none}
 html[data-theme="glass"] .island.wave.wv:not(.expanded){box-shadow:none}
 html[data-theme="glass"] .liquid-bg{background-color:var(--glass-base);background-image:var(--glass-fill),var(--season-grad,none)}
-html[data-theme="glass"] .liquid-bg::before{filter:saturate(1.6) contrast(1.05)}
-html[data-theme="glass"] .liquid .lo{stroke:rgba(255,255,255,.42)}
-html[data-theme="glass"] .liquid .ll{stroke:rgba(255,255,255,.8);filter:drop-shadow(0 2px 6px rgba(255,255,255,.4))}
+html[data-theme="glass"] .liquid-bg::before{filter:saturate(var(--lg-sat,1.6)) contrast(1.05)}
+html[data-theme="glass"] .liquid .lo{stroke:rgba(255,255,255,calc(.42*var(--lg-edge,1)))}
+html[data-theme="glass"] .liquid .ll{stroke:rgba(255,255,255,calc(.8*var(--lg-edge,1)));filter:drop-shadow(0 2px 6px rgba(255,255,255,calc(.4*var(--lg-edge,1))))}
 html[data-theme="glass"] .island.alert{background-color:var(--glass-base)}
 html[data-theme="glass"] .pill,html[data-theme="glass"] .panel{text-shadow:0 1px 2px rgba(0,0,0,.35)}
 html[data-theme="glass"] .tabs{border-bottom-color:rgba(255,255,255,.18)}
@@ -992,6 +992,14 @@ input[type=range]::-webkit-slider-thumb{appearance:none;width:14px;height:14px;b
               <h3>Вид острова</h3>
               <div id="lookControls"></div>
               <div class="setting"><label>Тема</label><button class="btn sm" id="themeDark">Тёмная</button><button class="btn sm" id="themeLight">Светлая</button><button class="btn sm" id="themeGlass">Жидкое стекло</button></div>
+              <div id="glassBox" style="display:none">
+                
+                <h3>Настройка жидкости</h3>
+                <div id="glassControls"></div>
+                <div class="srv-info">Волна видна, когда играет музыка и включён «Жидкий край».</div>
+                <button class="btn sm" id="glassReset" style="margin:6px 0 10px">Сбросить жидкость</button>
+                <div class="hr"></div>
+              </div>
               <div class="setting"><label>Цвет острова</label><div class="swatches" id="swatches"></div></div>
               <div class="setting"><label>Сезонная тема</label><div class="row" id="seasonBtns" style="flex-wrap:wrap;gap:6px"><button class="btn sm" data-season="off">Выкл</button><button class="btn sm" data-season="auto">Авто</button><button class="btn sm" data-season="spring">🌱 Весна</button><button class="btn sm" data-season="summer">☀️ Лето</button><button class="btn sm" data-season="autumn">🍂 Осень</button><button class="btn sm" data-season="winter">❄️ Зима</button></div></div>
               <div class="setting"><label>Свой фон (картинка или GIF)</label><div class="row" style="gap:6px"><button class="btn sm" id="bgPick">Выбрать</button><button class="btn sm" id="bgClear">Убрать</button><input type="file" id="bgFile" accept="image/*" hidden></div></div>
@@ -1178,7 +1186,7 @@ function save(){
       return Object.assign({},c,{dataUrl:''});
     });
     return JSON.stringify({
-      cfg:{notesAt:S.notesAt||0,nfOn:S.nfOn,season:S.season,pillLy:S.pillLy,bgOp:S.bgOp,accent:S.accent,theme:S.theme,character:S.character,w:S.w,h:S.h,pillW:S.pillW,top:S.top,scale:S.scale,opacity:S.opacity,blur:S.blur,speed:S.speed,pinned:S.pinned,sound:S.sound,liquid:S.liquid,showProd:S.showProd,mvol:S.mvol,mvolTouched:S.mvolTouched,openSoundName:S.openSoundName||'',openSoundVol:S.openSoundVol,hotkeys:S.hotkeys||null,happPath:S.happPath||'',subUrl:S.subUrl||'',servers:(S.servers||[]).slice(0,300),srvSel:S.srvSel||'',subInfo:S.subInfo||''},
+      cfg:{notesAt:S.notesAt||0,nfOn:S.nfOn,season:S.season,pillLy:S.pillLy,bgOp:S.bgOp,accent:S.accent,theme:S.theme,character:S.character,w:S.w,h:S.h,pillW:S.pillW,top:S.top,scale:S.scale,opacity:S.opacity,blur:S.blur,speed:S.speed,lg:S.lg||null,pinned:S.pinned,sound:S.sound,liquid:S.liquid,showProd:S.showProd,mvol:S.mvol,mvolTouched:S.mvolTouched,openSoundName:S.openSoundName||'',openSoundVol:S.openSoundVol,hotkeys:S.hotkeys||null,happPath:S.happPath||'',subUrl:S.subUrl||'',servers:(S.servers||[]).slice(0,300),srvSel:S.srvSel||'',subInfo:S.subInfo||''},
       clips, tiles:S.tiles, notes:S.notes, reminders:S.reminders,
       ai:S.ai.slice(-50), anthropicKey:S.anthropicKey, qwenKey:S.qwenKey, tgToken:S.tg.token, apps:S.apps, bp:S.bp, ah:S.autoHide
     });
@@ -1250,6 +1258,22 @@ function setBg(url){
 }
 /* ---------- остров ---------- */
 const island=$('#island');
+/* настройки «жидкости» темы «жидкое стекло»: [ключ, подпись, мин, макс, шаг, по умолчанию] */
+const GLASS=[
+  ['fill','Густота стекла',.05,1,.01,.36],['tint','Оттенок цвета острова',0,1,.01,0],['gloss','Блики',0,2,.05,1],
+  ['edge','Яркость кромки',0,1.4,.05,1],['sat','Насыщенность фона',.5,2.5,.05,1.6],
+  ['wave','Высота волны',0,1.5,.05,1],['visc','Вязкость волны',0,.95,.05,0],['flow','Скорость переливов без звука',.2,3,.1,1]
+];
+function glassCfg(){
+  const o={},v=S.lg||{};
+  GLASS.forEach(([k,,min,max,,def])=>{o[k]=Number.isFinite(v[k])?Math.min(max,Math.max(min,v[k])):def;});
+  return o;
+}
+function renderGlass(){
+  const box=$('#glassBox'),c=glassCfg();
+  box.style.display=S.theme==='glass'?'':'none';
+  $('#glassControls').innerHTML=GLASS.map(([k,l,min,max,step])=>`<div class="setting"><label>${l}</label><input type="range" data-lg="${k}" min="${min}" max="${max}" step="${step}" value="${c[k]}"><output>${c[k].toFixed(2)}</output></div>`).join('');
+}
 function applyCfg(){
   const r=document.documentElement.style;
   const seasonK=seasonNow(),acc=seasonK?SEASONS[seasonK].accent:S.accent;
@@ -1257,6 +1281,7 @@ function applyCfg(){
   r.setProperty('--accent2',shiftColor(acc,38));
   document.documentElement.dataset.season=seasonK||'';
   r.setProperty('--bg-op',S.bgOp);
+  {const c=glassCfg();['fill','tint','gloss','edge','sat'].forEach(k=>r.setProperty('--lg-'+k,c[k]));}
   r.setProperty('--bg-img',BG_IMG?'url("'+BG_IMG.replace(/"/g,'%22')+'")':'none');
   r.setProperty('--w',S.w+'px');r.setProperty('--h',S.h+'px');r.setProperty('--pill-w',S.pillW+'px');
   r.setProperty('--top',S.top+'px');r.setProperty('--scale',S.scale);r.setProperty('--opacity',S.opacity);
@@ -2708,6 +2733,7 @@ function keepAudioAlive(){
 function peakUpd(f){let mx=0;for(let i=0;i<f.length;i++)if(f[i]>mx)mx=f[i];lqPeak=Math.max(60,lqPeak*.995,mx);}
 function vizOn(){return !!(S.music.playing||(LV.at&&Date.now()-LV.at<1500&&!LV.silent));}   /* волна идёт, если играет трек ИЛИ реально слышен звук */
 const liqSz={w:0,h:0};
+let lqPrev=[],lqT=0,lqPhase=0;
 try{new ResizeObserver(()=>{liqSz.w=island.clientWidth;liqSz.h=island.clientHeight;}).observe(island);}catch(e){}
 function drawLiquid(t){
   const pl=$('#liquidLine'),po=$('#liquidOutline'),pc=$('#liquidClipPath');
@@ -2715,12 +2741,17 @@ function drawLiquid(t){
   const N=36,pts=[];   /* точки волны: [u 0..1 вдоль нижней кромки, d - опускание вниз в px] */
   const f=getFreq();
   if(f)peakUpd(f);
+  const lg=S.theme==='glass'?glassCfg():{wave:1,visc:0,flow:1};
+  const dt=Math.min(100,Math.max(0,t-lqT));lqT=t;lqPhase+=dt*lg.flow;
+  const follow=1-Math.pow(lg.visc,dt/16.7);   /* вязкость: волна догоняет цель постепенно */
   for(let i=0;i<=N;i++){
     const u=i/N,env=Math.pow(Math.sin(Math.PI*u),1.5);   /* нулевой наклон на концах: волна плавно «вытекает» из нижней кромки острова */
     let a;
     if(f){a=Math.min(12,(f[Math.floor(u*f.length*.6)]||0)/lqPeak*10);}
-    else a=(Math.sin(t/260+u*9)*.5+.5)*5+(Math.sin(t/150-u*17)*.5+.5)*3;
-    pts.push([u,(1.5+a)*env]);
+    else a=(Math.sin(lqPhase/260+u*9)*.5+.5)*5+(Math.sin(lqPhase/150-u*17)*.5+.5)*3;
+    const goal=a*lg.wave,prev=lqPrev[i]??goal;
+    lqPrev[i]=prev+(goal-prev)*follow;
+    pts.push([u,(1.5+lqPrev[i])*env]);
   }
   /* координаты - в рамке острова (border-box): у острова рамка 1px, поэтому он на 2px больше своей внутренней области */
   const Wb=(liqSz.w||island.clientWidth)+2,Hb=(liqSz.h||island.clientHeight)+2;
@@ -3392,17 +3423,21 @@ function renderSettings(){
   $('#swPillLy').classList.toggle('on',S.pillLy!==false);
   $('#swNotif').classList.toggle('on',S.nfOn!==false);
   if(typeof renderNfInfo==='function')renderNfInfo();
+  renderGlass();
   [['themeDark','dark'],['themeLight','light'],['themeGlass','glass']].forEach(([id,k])=>{const b=$('#'+id);if(b)b.classList.toggle('on',S.theme===k);});
   document.querySelectorAll('#seasonBtns [data-season]').forEach(b=>b.classList.toggle('on',b.dataset.season===S.season));
   $('#bgOp').value=S.bgOp;$('#bgOpOut').textContent=(+S.bgOp).toFixed(2);
 }
 $('#lookControls').oninput=e=>{const k=e.target.dataset.look;if(!k)return;S[k]=+e.target.value;applyCfg();save();renderSettings();};
+/* без перерисовки ползунков: иначе перетаскивание обрывается */
+$('#glassControls').oninput=e=>{const k=e.target.dataset.lg;if(!k)return;S.lg=Object.assign(glassCfg(),{[k]:+e.target.value});e.target.nextElementSibling.textContent=(+e.target.value).toFixed(2);applyCfg();save();};
+$('#glassReset').onclick=()=>{S.lg=null;applyCfg();renderSettings();save();};
 $('#swatches').onclick=e=>{const b=e.target.closest('[data-color]');if(b){S.accent=b.dataset.color;S.season='off';applyCfg();renderSettings();save();}};
 $('#chars').onclick=e=>{const b=e.target.closest('[data-char]');if(b){S.character=b.dataset.char;renderChar();renderSettings();save();}};
 $('#themeDark').onclick=()=>{S.theme='dark';applyCfg();renderSettings();save();};
 $('#themeLight').onclick=()=>{S.theme='light';applyCfg();renderSettings();save();};
 $('#themeGlass').onclick=()=>{S.theme='glass';applyCfg();renderSettings();save();};
-$('#lookReset').onclick=()=>{Object.assign(S,{w:950,h:560,pillW:260,top:10,scale:1,opacity:.99,blur:0,speed:.60,accent:'#9b7cff',theme:'dark',character:'👾'});applyCfg();renderSettings();save();};
+$('#lookReset').onclick=()=>{Object.assign(S,{w:950,h:560,pillW:260,top:10,scale:1,opacity:.99,blur:0,speed:.60,accent:'#9b7cff',theme:'dark',character:'👾',lg:null});applyCfg();renderSettings();save();};
 $('#lookRandom').onclick=()=>{const r=(a,b)=>a+Math.random()*(b-a);Object.assign(S,{w:Math.round(r(700,1050)),h:Math.round(r(420,650)),pillW:Math.round(r(240,380)),opacity:+r(.75,.98).toFixed(2),blur:Math.round(r(10,40)),speed:+r(.25,.75).toFixed(2),accent:['#ff8a4c','#2aabee','#5bf0a5','#ffb020','#ff4fa3','#9b7cff'][Math.floor(Math.random()*6)]});applyCfg();renderSettings();save();};
 $('#swSound').onclick=()=>{S.sound=!S.sound;renderSound();renderSettings();if(audio)audio.muted=!S.sound;save();};
 $('#swLiquid').onclick=()=>{S.liquid=!S.liquid;applyCfg();renderSettings();save();};
