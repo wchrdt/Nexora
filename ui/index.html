@@ -40,6 +40,7 @@ html.native .island{backdrop-filter:none}
 .tchip{padding:7px 12px;border-radius:99px;background:rgba(0,0,0,.55);color:#fff;font-size:12px;border:1px solid rgba(255,255,255,.16);backdrop-filter:blur(10px)}
 
 /* остров */
+:root{--spring:linear(0,.11,.34,.58,.78,.92,1.01,1.04,1.045,1.035,1.02,1.01,1,.996,.998,1)}
 .stage{position:fixed;inset:0;z-index:20;pointer-events:none}
 .island{position:absolute;left:50%;top:var(--top);transform:translateX(-50%) scale(var(--scale));transform-origin:top center;
   width:var(--pill-w);height:var(--pill-h);border-radius:var(--radius);overflow:visible;pointer-events:auto;
@@ -47,7 +48,7 @@ html.native .island{backdrop-filter:none}
   backdrop-filter:blur(var(--blur)) saturate(1.4);
   border:1px solid color-mix(in srgb,var(--accent) 22%,var(--line));
   box-shadow:0 18px 50px -18px #000,0 0 30px -10px color-mix(in srgb,var(--accent) 50%,transparent),inset 0 1px 0 rgba(255,255,255,.06);
-  transition:width var(--speed) var(--ease),height var(--speed) var(--ease),border-radius var(--speed) var(--ease),background .3s,border-color .3s}
+  transition:width var(--speed) var(--spring),height var(--speed) var(--spring),border-radius var(--speed) var(--ease),background .3s,border-color .3s}
 /* сезонные темы и свой фон острова */
 .island::before{content:"";position:absolute;inset:0;border-radius:inherit;background-image:var(--bg-img,none);background-size:cover;background-position:center;opacity:var(--bg-op,.35);pointer-events:none;z-index:-1}
 html[data-season="winter"]{--season-grad:linear-gradient(160deg,rgba(150,200,255,.12),transparent 60%)}

@@ -1,6 +1,6 @@
 [package]
 name = "nexora"
-version = "1.9.28"
+version = "1.9.29"
 description = "Nexora"
 edition = "2021"
 
@@ -20,7 +20,7 @@ arboard = "3"
 # для ExecuteScript в окне музыки (те же версии, что тянет wry/tauri)
 [target.'cfg(windows)'.dependencies]
 webview2-com = "0.39"
-windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_UI_WindowsAndMessaging", "Win32_UI_Input_KeyboardAndMouse"] }
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_UI_WindowsAndMessaging", "Win32_UI_Input_KeyboardAndMouse", "Win32_Media_Audio", "Win32_Media_Audio_Endpoints", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Variant", "Foundation", "Foundation_Collections", "Media_Control", "Storage_Streams", "Data_Xml_Dom", "UI_Notifications", "UI_Notifications_Management", "ApplicationModel"] }
 
 [profile.release]
 opt-level = "s"

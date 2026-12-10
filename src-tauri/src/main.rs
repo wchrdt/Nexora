@@ -14,7 +14,11 @@ use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent}
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, RunEvent, State};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
+#[cfg(windows)]
+mod levels;
 mod extras;
+mod notif;
+mod smtc;
 mod music;
 
 #[cfg(windows)]
@@ -22,9 +26,6 @@ use std::os::windows::process::CommandExt;
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const AUDIO_PS: &str = include_str!("../scripts/audio.ps1");
-const MEDIA_PS: &str = include_str!("../scripts/media.ps1");
-const LEVELS_PS: &str = include_str!("../scripts/levels.ps1");
-const NOTIF_PS: &str = include_str!("../scripts/notif.ps1");
 const RUN_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
 const THEME_KEY: &str = r"HKCU\SOFTWARE\Microsoft\Windows\CurrentVersion\Themes\Personalize";
 
@@ -156,9 +157,9 @@ impl PsWorker {
 /* ---------- общее состояние ---------- */
 struct AppState {
     audio: PsWorker,
-    media: PsWorker,
-    notif: PsWorker, /* уведомления Windows (Discord-звонки, Telegram): читает notif.ps1 */
-    mctl: PsWorker, /* отдельный процесс для команд play/next/prev: опрос состояния не задерживает кнопки */
+    media: smtc::MediaWorker,
+    notif: notif::NotifWorker, /* уведомления Windows (Discord-звонки, Telegram): читает notif.ps1 */
+    mctl: smtc::MediaWorker, /* отдельный процесс для команд play/next/prev: опрос состояния не задерживает кнопки */
     ui_active: AtomicBool,
     sticky: AtomicBool, /* остров «залип» раскрытым (список приложений с интернетом): снимается кликом в другом месте */
     capture: AtomicBool,
@@ -1107,145 +1108,9 @@ fn start_threads(app: AppHandle, st: Arc<AppState>) {
             }
         });
     }
-    /* поток уровней системного звука (для живой волны острова) */
-    {
-        let (app, st) = (app.clone(), st.clone());
-        thread::spawn(move || {
-            let mut spawns: u32 = 0;
-            let set_info = |st: &Arc<AppState>, s: String| {
-                if let Ok(mut g) = st.levels_info.lock() {
-                    *g = s;
-                }
-            };
-            loop {
-                if !st.levels_on.load(Ordering::Relaxed) {
-                    set_info(&st, "выключен (levels_on=false)".to_string());
-                    thread::sleep(Duration::from_millis(300));
-                    continue;
-                }
-                let path = std::env::temp_dir().join("island-levels.ps1");
-                let errp = std::env::temp_dir().join("island-levels.err.txt");
-                let mut data: Vec<u8> = vec![0xEF, 0xBB, 0xBF];
-                data.extend_from_slice(LEVELS_PS.as_bytes());
-                if std::fs::write(&path, &data).is_err() {
-                    set_info(&st, "не удалось записать скрипт в TEMP".to_string());
-                    thread::sleep(Duration::from_secs(5));
-                    continue;
-                }
-                let mut cmd = Command::new("powershell.exe");
-                cmd.args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File"])
-                    .arg(&path)
-                    .stdin(Stdio::null())
-                    .stdout(Stdio::piped());
-                match std::fs::File::create(&errp) {
-                    Ok(f) => {
-                        cmd.stderr(Stdio::from(f));
-                    }
-                    Err(_) => {
-                        cmd.stderr(Stdio::null());
-                    }
-                }
-                quiet(&mut cmd);
-                spawns += 1;
-                let Ok(mut child) = cmd.spawn() else {
-                    set_info(&st, format!("запуск #{}: powershell.exe не запустился", spawns));
-                    thread::sleep(Duration::from_secs(5));
-                    continue;
-                };
-                let Some(out) = child.stdout.take() else {
-                    let _ = child.kill();
-                    thread::sleep(Duration::from_secs(5));
-                    continue;
-                };
-                /* читаем трубу в отдельном потоке, чтобы зависший PowerShell не вешал этот цикл навсегда:
-                   он шлёт строку каждые ~40 мс, поэтому долгая тишина = процесс завис, перезапускаем */
-                let (tx, rx) = mpsc::channel::<String>();
-                thread::spawn(move || {
-                    let mut rd = BufReader::new(out);
-                    let mut l = String::new();
-                    loop {
-                        l.clear();
-                        match rd.read_line(&mut l) {
-                            Ok(0) | Err(_) => break,
-                            Ok(_) => {
-                                if tx.send(l.clone()).is_err() {
-                                    break;
-                                }
-                            }
-                        }
-                    }
-                });
-                let started = Instant::now();
-                let mut lines: u64 = 0;
-                let mut emitted: u64 = 0;
-                let mut first = true;
-                let mut off_since: Option<Instant> = None;
-                let mut last_silent = false;
-                let mut last_line = String::new();
-                let reason: String;
-                loop {
-                    /* первая строка идёт после компиляции C# (на медленном ПК с антивирусом бывает долго), дальше ждём до 5 с */
-                    let wait = if first { Duration::from_secs(90) } else { Duration::from_secs(5) };
-                    let line = match rx.recv_timeout(wait) {
-                        Ok(l) => l,
-                        Err(mpsc::RecvTimeoutError::Timeout) => {
-                            reason = if first { "нет ни одной строки за 90 с (компиляция?)".to_string() } else { "процесс замолчал >5 с (завис)".to_string() };
-                            break;
-                        }
-                        Err(_) => {
-                            reason = "процесс завершился (труба закрыта)".to_string();
-                            break;
-                        }
-                    };
-                    first = false;
-                    lines += 1;
-                    if st.levels_on.load(Ordering::Relaxed) {
-                        off_since = None;
-                    } else {
-                        let t = *off_since.get_or_insert_with(Instant::now);
-                        if t.elapsed() > Duration::from_secs(15) {
-                            reason = "levels_on выключен >15 с".to_string();
-                            break;
-                        }
-                    }
-                    /* строка: "L R" (пик по каналам) и, если получилось включить захват звука, ещё 64 числа спектра 0..255 */
-                    let parts: Vec<&str> = line.split_whitespace().collect();
-                    if parts.len() >= 2 {
-                        if let (Ok(l), Ok(r)) = (parts[0].parse::<f64>(), parts[1].parse::<f64>()) {
-                            let bins: Vec<u8> = parts[2..].iter().filter_map(|x| x.parse::<u8>().ok()).collect();
-                            let silent = l < 0.002 && r < 0.002;
-                            if !(silent && last_silent) {
-                                emitted += 1;
-                                if bins.is_empty() {
-                                    let _ = app.emit("audio:level", json!({ "l": l, "r": r }));
-                                } else {
-                                    let _ = app.emit("audio:level", json!({ "l": l, "r": r, "f": bins }));
-                                }
-                            }
-                            last_silent = silent;
-                        }
-                    }
-                    if lines % 25 == 1 {
-                        let head: String = line.trim().chars().take(40).collect();
-                        last_line = format!("{} (спектр: {} полос)", head, parts.len().saturating_sub(2));
-                        set_info(
-                            &st,
-                            format!("работает: запуск #{}, {} с, строк {}, отправлено {}, последняя: {}, ts={}", spawns, started.elapsed().as_secs(), lines, emitted, last_line, now_ms()),
-                        );
-                    }
-                }
-                let _ = child.kill();
-                let _ = child.wait();
-                let errtxt = std::fs::read_to_string(&errp).unwrap_or_default();
-                let errtxt: String = errtxt.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(300).collect();
-                set_info(
-                    &st,
-                    format!("остановлен: запуск #{}, прожил {} с, строк {}, причина: {}; stderr: {}; последняя: {}, ts={}", spawns, started.elapsed().as_secs(), lines, reason, if errtxt.is_empty() { "пусто" } else { errtxt.as_str() }, last_line, now_ms()),
-                );
-                thread::sleep(Duration::from_secs(2));
-            }
-        });
-    }
+    /* уровни системного звука (для живой волны острова) */
+    #[cfg(windows)]
+    levels::spawn(app.clone(), st.clone());
     /* сквозные клики: окно прозрачное на всю ширину, ловит мышь только над островом.
        Заодно сообщаем интерфейсу, где курсор: окно музыки лежит над островом, и для страницы острова это «мышь ушла» */
     thread::spawn(move || {
@@ -1343,9 +1208,9 @@ fn main() {
     }
     let state = Arc::new(AppState {
         audio: PsWorker::new("audio", AUDIO_PS),
-        media: PsWorker::new("media", MEDIA_PS),
-        mctl: PsWorker::new("mediactl", MEDIA_PS),
-        notif: PsWorker::new("notif", NOTIF_PS),
+        media: smtc::MediaWorker::new(),
+        mctl: smtc::MediaWorker::new(),
+        notif: notif::NotifWorker::new(),
         ui_active: AtomicBool::new(false),
         sticky: AtomicBool::new(false),
         capture: AtomicBool::new(false),
