@@ -62,7 +62,13 @@ fn start() -> mpsc::Sender<Job> {
 
 fn kind(hay: &str) -> Option<&'static str> {
     let h = hay.to_lowercase();
-    ["discord", "telegram"].into_iter().find(|k| h.contains(k))
+    if h.contains("discord") {
+        Some("discord")
+    } else if h.contains("telegram") || h.contains("unigram") {
+        Some("telegram")
+    } else {
+        None
+    }
 }
 
 fn item(id: &str, kind: &str, app: &str, texts: Vec<String>) -> Value {
@@ -135,6 +141,17 @@ fn xml_texts(xml: &str) -> windows::core::Result<Vec<String>> {
     Ok(v)
 }
 
+/// Копия файла, который служба уведомлений держит открытым на запись. `std::fs::copy` (CopyFileEx) открывает источник
+/// без FILE_SHARE_WRITE и падает с ошибкой доступа, поэтому читаем сами, разрешая остальным и чтение, и запись, и удаление.
+fn copy_shared(src: &std::path::Path, dst: &std::path::Path) -> std::io::Result<()> {
+    use std::os::windows::fs::OpenOptionsExt;
+    const SHARE_ALL: u32 = 0x1 | 0x2 | 0x4; /* FILE_SHARE_READ | WRITE | DELETE */
+    let mut from = std::fs::OpenOptions::new().read(true).share_mode(SHARE_ALL).open(src)?;
+    let mut to = std::fs::File::create(dst)?;
+    std::io::copy(&mut from, &mut to)?;
+    Ok(())
+}
+
 #[link(name = "winsqlite3")]
 extern "system" {
     fn sqlite3_open(file: *const c_char, db: *mut *mut c_void) -> i32;
@@ -150,18 +167,20 @@ extern "system" {
 
 fn database(st: &mut State) -> Result<String, String> {
     let dir = std::path::PathBuf::from(std::env::var("LOCALAPPDATA").map_err(|e| e.to_string())?).join("Microsoft\\Windows\\Notifications");
-    let files = ["wpndatabase.db", "wpndatabase.db-wal", "wpndatabase.db-shm"];
+    let files = ["wpndatabase.db", "wpndatabase.db-wal"];
     /* база не менялась: ничего не копируем */
-    let sig: String = files[..2].iter().filter_map(|f| std::fs::metadata(dir.join(f)).ok()).map(|m| format!("{}|{:?};", m.len(), m.modified().ok())).collect();
+    let sig: String = files.iter().filter_map(|f| std::fs::metadata(dir.join(f)).ok()).map(|m| format!("{}|{:?};", m.len(), m.modified().ok())).collect();
     if st.primed && sig == st.sig {
         return Ok(json!({ "st": "allowed", "err": "", "src": "db", "new": [], "gone": [] }).to_string());
     }
     let tmp = std::env::temp_dir().join("nexora-wpn");
     let _ = std::fs::remove_dir_all(&tmp);
     std::fs::create_dir_all(&tmp).map_err(|e| e.to_string())?;
-    std::fs::copy(dir.join(files[0]), tmp.join(files[0])).map_err(|e| format!("не удалось прочитать базу уведомлений: {e}"))?;
-    for f in &files[1..] {
-        let _ = std::fs::copy(dir.join(f), tmp.join(f));
+    copy_shared(&dir.join(files[0]), &tmp.join(files[0])).map_err(|e| format!("не удалось прочитать базу уведомлений: {e}"))?;
+    /* журнал (-wal) обязателен: свежие уведомления лежат в нём, а не в основном файле. Копия -shm не нужна и вредна:
+       она снята не в тот же момент и может не совпасть с журналом, SQLite сам построит индекс журнала заново */
+    if dir.join(files[1]).exists() {
+        copy_shared(&dir.join(files[1]), &tmp.join(files[1])).map_err(|e| format!("не удалось прочитать журнал уведомлений: {e}"))?;
     }
     let path = CString::new(tmp.join(files[0]).to_string_lossy().into_owned()).map_err(|e| e.to_string())?;
     let sql = c"SELECT n.Id, n.Payload, IFNULL(h.PrimaryId,'') FROM Notification n LEFT JOIN NotificationHandler h ON n.HandlerId = h.RecordId WHERE n.Type = 'toast' ORDER BY n.Id DESC LIMIT 80";

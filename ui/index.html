@@ -65,7 +65,10 @@ html[data-season] .island{background-image:var(--season-grad,none)}
 .island.recording{border-color:var(--red);box-shadow:0 0 34px -8px var(--red)}
 /* ВОЛНА: пока она включена (свёрнутый остров), весь силуэт острова - фон, рамка и волна внизу - рисуется ОДНОЙ формой (drawLiquid),
    поэтому стыков, ступенек и двойного затемнения в углах нет. Собственные фон и рамка острова на это время прозрачны. */
-.liquid{position:absolute;left:-1px;top:-1px;width:calc(100% + 2px);height:calc(100% + 22px);pointer-events:none;opacity:0;transition:opacity .3s;overflow:visible}
+.liquid{--lq-pad:32px;position:absolute;left:calc(-1px - var(--lq-pad));top:calc(-1px - var(--lq-pad));width:calc(100% + 2px + var(--lq-pad)*2);height:calc(100% + 2px + var(--lq-pad)*2);
+  pointer-events:none;opacity:0;transition:opacity .3s;overflow:hidden;transform:translateZ(0);backface-visibility:hidden}
+/* ПУЗЫРЬ: слой шире острова на --lq-pad со всех сторон, и весь силуэт (раздутие, выпуклость к курсору, волна) рисуется строго внутри него.
+   Раньше выпуклость вылезала за границы слоя (overflow:visible) - на прозрачном окне WebView2 там оставались кадры-призраки с глазами */
 .liquid .lf{fill:color-mix(in srgb,var(--bg) calc(var(--opacity)*100%),transparent)}
 html[data-theme="glass"] .liquid .lf{fill:var(--glass-base)}
 .liquid .lfi{fill:url(#lqImg);opacity:var(--bg-op,.35)}
@@ -658,10 +661,12 @@ input[type=range]::-webkit-slider-thumb{appearance:none;width:14px;height:14px;b
     <svg class="liquid" id="liquid">
       <defs><linearGradient id="lqGrad" x1="0" y1="0" x2="1" y2="0"><stop offset="0" style="stop-color:color-mix(in srgb,var(--accent) 22%,var(--line))"/><stop offset=".12" style="stop-color:color-mix(in srgb,var(--accent) 55%,var(--line))"/><stop offset=".88" style="stop-color:color-mix(in srgb,var(--accent) 55%,var(--line))"/><stop offset="1" style="stop-color:color-mix(in srgb,var(--accent) 22%,var(--line))"/></linearGradient></defs>
       <defs><pattern id="lqImg" patternUnits="userSpaceOnUse" width="10" height="10"><image id="lqImgEl" x="0" y="0" width="10" height="10" preserveAspectRatio="xMidYMid slice"/></pattern></defs>
-      <path id="liquidFill" class="lf" d=""/>
-      <path id="liquidImg" class="lfi" d=""/>
-      <path id="liquidOutline" class="lo" d=""/>
-      <path id="liquidLine" class="ll" d=""/>
+      <g id="liquidG" transform="translate(32,32)">
+        <path id="liquidFill" class="lf" d=""/>
+        <path id="liquidImg" class="lfi" d=""/>
+        <path id="liquidOutline" class="lo" d=""/>
+        <path id="liquidLine" class="ll" d=""/>
+      </g>
     </svg>
 
     <div class="pill" id="pill">
@@ -1532,7 +1537,7 @@ island.addEventListener('pointerdown',e=>{if(S.sticky&&!e.target.closest('#netBo
 /* ---------- персонаж ---------- */
 /* персонаж следит за мышкой: глаза смещаются, звери поворачивают голову, призрак тянется, ракета целится */
 /* ---------- живой персонаж и «пузырь» ---------- */
-const FX={lx:0,ly:0,ang:0,bub:0,bubT:0,bx:0,wasBub:false,run:false,t:0,until:0,id:0};
+const FX={lx:0,ly:0,ang:0,bub:0,bx:0,by:0,wasBub:false,run:false,t:0,until:0,id:0,bkT:0};
 const LOOK_HEAD=['🐱','🐶','🦊','🐸','🐼','🤖','🎃','🦄'];   /* эти поворачивают голову к курсору (псевдо-3D) */
 const CHAR_FX={'👾':'fx-invade','👻':'fx-float','☀️':'fx-spin','🌀':'fx-spin2','⭐':'fx-twinkle','🔥':'fx-flame','💧':'fx-drip','🎧':'fx-beat','🚀':'fx-hover','🐙':'fx-sway','🌙':'fx-rock'};
 let lookAt=null;
@@ -1583,28 +1588,31 @@ function fxFrame(now,id){
     if(Math.abs(T.x-FX.lx)+Math.abs(T.y-FX.ly)>.004)busy=true;
     if(applyLook(c,T,kk))busy=true;
   }
-  /* 2. «пузырь»: нижний край пилюли тянется к курсору, как выпуклость на панели задач */
-  let tgt=0,tx=FX.bx,up=false;
+  /* 2. «пузырь»: весь контур острова чуть раздувается, а к курсору тянется выпуклость - с любой стороны (верх, низ, левый и правый бок) */
+  let tgt=0,ax=FX.bx,ay=FX.by;
   if(S.liquid&&!S.expanded&&lookAt&&!island.classList.contains('alert')){
-    const r=island.getBoundingClientRect(),W=island.offsetWidth;
-    if(W){
-      const s=r.width/W||1,lx=(lookAt.x-r.left)/s;
-      const ox=Math.max(0,Math.abs(lx-W/2)-W/2),oy=Math.max(0,lookAt.y>r.bottom?(lookAt.y-r.bottom)/s:(r.top-lookAt.y)/s);
-      tgt=Math.max(0,1-Math.hypot(ox,oy*1.2)/120);tgt=tgt*tgt*(3-2*tgt);
-      up=lookAt.y<(r.top+r.bottom)/2;   /* курсор выше середины - тянется верхний край, иначе нижний */
-      tx=Math.max(34,Math.min(W-34,lx));
+    const r=island.getBoundingClientRect(),W=island.offsetWidth,H=island.offsetHeight;
+    if(W&&H){
+      const s=r.width/W||1,lx=(lookAt.x-r.left)/s,ly=(lookAt.y-r.top)/s;
+      const cx=Math.max(0,Math.min(W,lx)),cy=Math.max(0,Math.min(H,ly));
+      const dist=Math.hypot(lx-cx,(ly-cy)*1.2);
+      tgt=Math.max(0,1-dist/120);tgt=tgt*tgt*(3-2*tgt);
+      ax=cx;ay=cy;
+      if(lx===cx&&ly===cy){   /* курсор над самим островом: выпуклость садится на ближайший край */
+        const m=Math.min(cx,W-cx,cy,H-cy);
+        if(m===cy)ay=0;else if(m===H-cy)ay=H;else if(m===cx)ax=0;else ax=W;
+      }
     }
   }
-  const tB=up?0:tgt,tT=up?tgt:0;
-  if(FX.bub<.01&&FX.bubT<.01)FX.bx=tx;
-  FX.bub+=(tB-FX.bub)*(1-Math.exp(-dt*(tB>FX.bub?14:9)));
-  FX.bubT+=(tT-FX.bubT)*(1-Math.exp(-dt*(tT>FX.bubT?14:9)));
-  FX.bx+=(tx-FX.bx)*(1-Math.exp(-dt*18));
-  if(tB===0&&FX.bub<.004)FX.bub=0;
-  if(tT===0&&FX.bubT<.004)FX.bubT=0;
-  const bAny=FX.bub>0||FX.bubT>0;
+  if(FX.bub<.01){FX.bx=ax;FX.by=ay;}
+  FX.bub+=(tgt-FX.bub)*(1-Math.exp(-dt*(tgt>FX.bub?14:9)));
+  FX.bx+=(ax-FX.bx)*(1-Math.exp(-dt*18));
+  FX.by+=(ay-FX.by)*(1-Math.exp(-dt*18));
+  if(tgt===0&&FX.bub<.004)FX.bub=0;
+  const bAny=FX.bub>0;
   if(bAny||tgt>0)busy=true;
   if((bAny||FX.wasBub)&&!vizOn())drawLiquid(now);   /* пока играет музыка, силуэт рисует основной цикл */
+  if(FX.wasBub&&!bAny){clearTimeout(FX.bkT);FX.bkT=setTimeout(()=>{if(!S.expanded)kickRepaint();},120);}
   FX.wasBub=bAny;
   if(busy||now<FX.until)requestAnimationFrame(t=>fxFrame(t,id));else FX.run=false;
 }
@@ -2860,7 +2868,7 @@ try{new ResizeObserver(()=>{
 }).observe(island);}catch(e){}
 function drawLiquid(t){
   const pl=$('#liquidLine'),po=$('#liquidOutline'),pc=$('#liquidClipPath'),pf=$('#liquidFill'),pi=$('#liquidImg');
-  const waveOn=!!(S.liquid&&island.classList.contains('wave')),bubOn=!!(S.liquid&&(FX.bub>.004||FX.bubT>.004));
+  const waveOn=!!(S.liquid&&island.classList.contains('wave')),bubOn=!!(S.liquid&&FX.bub>.004);
   /* пока остров меняет размер (раскрытие, сворачивание, строка текста), силуэт не рисуем: остаются обычные фон и рамка.
      Раньше силуэт включался сразу на сворачивании и «гнался» за сжимающимся островом - отсюда призраки и двойные рамки */
   const settled=performance.now()-liqChangedAt>180;
@@ -2881,46 +2889,55 @@ function drawLiquid(t){
     lqPrev[i]=prev+(goal-prev)*follow;
     pts.push([u,waveOn?(1.5+lqPrev[i])*env:0]);
   }
-  /* координаты - в рамке острова (border-box): у острова рамка 1px, поэтому он на 2px больше своей внутренней области */
+  /* координаты - в рамке острова (border-box): у острова рамка 1px, поэтому он на 2px больше своей внутренней области.
+     Весь силуэт - одна замкнутая гладкая кривая по точкам контура: раздутие, выпуклость к курсору и волна - это смещение точек по нормали */
   const Wb=(liqSz.w||island.clientWidth)+2,Hb=(liqSz.h||island.clientHeight)+2;
   let R=28;
   try{R=parseFloat(getComputedStyle(island).borderBottomLeftRadius)||28;}catch(e){}
   R=Math.max(6,Math.min(R,Hb/2,Wb/2));
   const F=v=>v.toFixed(2);
-  /* пузырь: гауссова выпуклость; на краях ровного участка плавно сходит на нет, чтобы не было «обрывов» */
-  const sg=24+10*Math.max(FX.bub,FX.bubT),BH=11*FX.bub,BT=Math.max(0,Math.min(10,S.top-2))*FX.bubT;
-  const bumpAt=(x,A,x0,x1)=>{
-    if(A<.05)return 0;
-    let w=Math.max(0,Math.min(1,(x-x0)/18,(x1-x)/18));w=w*w*(3-2*w);
-    return A*w*Math.exp(-Math.pow((x-FX.bx)/sg,2));
+  const pr=FX.bub,amp=12*pr,infl=3*pr,sg=26+10*pr;
+  const capUp=Math.max(0,Math.min(10,S.top-2)),CAP=22;   /* вверх - не дальше края экрана; в остальные стороны - не дальше полей слоя */
+  const disp=(q,inset,L,Rt,r)=>{
+    let d=infl+amp*Math.exp(-(Math.pow(q.x-FX.bx,2)+Math.pow(q.y-FX.by,2))/(sg*sg));
+    if(q.k==='b'&&waveOn){const w=Rt-r-(L+r),u=w>0?(q.x-(L+r))/w:0,fi=Math.max(0,Math.min(N,u*N)),i0=Math.floor(fi),i1=Math.min(N,i0+1),fr=fi-i0;
+      d+=Math.min(16,pts[i0][1]+(pts[i1][1]-pts[i0][1])*fr);}
+    const lim=CAP+(capUp-CAP)*Math.max(0,-q.ny);
+    return Math.min(lim,d);
   };
-  const topc=(x0,x1)=>{   /* верхняя кромка слева направо; выпуклость уходит вверх */
-    const a=[];for(let i=0;i<=N;i++){const x=x0+i/N*(x1-x0);a.push([x,T0-bumpAt(x,BT,x0,x1)]);}
-    let d='';for(let i=1;i<a.length;i++){const m=[(a[i-1][0]+a[i][0])/2,(a[i-1][1]+a[i][1])/2];d+='Q'+F(a[i-1][0])+' '+F(a[i-1][1])+' '+F(m[0])+' '+F(m[1])+' ';}
-    return d+'L'+F(a[a.length-1][0])+' '+F(a[a.length-1][1])+' ';
+  const perim=(inset)=>{
+    const r=Math.max(1,R-inset),L=inset,T=inset,Rt=Wb-inset,B=Hb-inset,P=[];
+    const seg=(x0,y0,x1,y1,nx,ny,k)=>{const len=Math.hypot(x1-x0,y1-y0);if(len<.5)return;const n=Math.max(1,Math.round(len/9));for(let i=0;i<n;i++){const t=i/n;P.push({x:x0+(x1-x0)*t,y:y0+(y1-y0)*t,nx,ny,k});}};
+    const arc=(cx,cy,a0)=>{const n=7;for(let i=0;i<n;i++){const a=a0+i/n*Math.PI/2;P.push({x:cx+Math.cos(a)*r,y:cy+Math.sin(a)*r,nx:Math.cos(a),ny:Math.sin(a),k:''});}};
+    seg(L+r,T,Rt-r,T,0,-1,'t');arc(Rt-r,T+r,-Math.PI/2);
+    seg(Rt,T+r,Rt,B-r,1,0,'r');arc(Rt-r,B-r,0);
+    seg(Rt-r,B,L+r,B,0,1,'b');arc(L+r,B-r,Math.PI/2);
+    seg(L,B-r,L,T+r,-1,0,'l');arc(L+r,T+r,Math.PI);
+    return P.map(q=>{const d=disp(q,inset,L,Rt,r);return Object.assign({},q,{X:q.x+q.nx*d,Y:q.y+q.ny*d});});
   };
-  let T0=0;
-  const wave=(x0,x1,yb,rev)=>{   /* кривая по нижней кромке: слева направо или (rev) справа налево, стартовая точка не включена */
-    /* пузырь: гауссова выпуклость вниз под курсором */
-    let a=pts.map(p=>{const x=x0+p[0]*(x1-x0);return [x,yb+Math.min(16,p[1]+bumpAt(x,BH,x0,x1))];});if(rev)a=a.reverse();
-    let d='';
-    for(let i=1;i<a.length;i++){const m=[(a[i-1][0]+a[i][0])/2,(a[i-1][1]+a[i][1])/2];d+='Q'+F(a[i-1][0])+' '+F(a[i-1][1])+' '+F(m[0])+' '+F(m[1])+' ';}
-    return d+'L'+F(a[a.length-1][0])+' '+F(a[a.length-1][1])+' ';
-  };
-  const sil=(inset)=>{   /* замкнутый силуэт: скруглённый верх и бока + волна вместо нижней кромки */
-    const r=R-inset,L=inset,T=inset,Rt=Wb-inset,B=Hb-inset;
-    T0=T;
-    return 'M'+F(L+r)+' '+F(T)+' '+topc(L+r,Rt-r)+'A'+F(r)+' '+F(r)+' 0 0 1 '+F(Rt)+' '+F(T+r)+' V'+F(B-r)+' A'+F(r)+' '+F(r)+' 0 0 1 '+F(Rt-r)+' '+F(B)+' '
-      +wave(L+r,Rt-r,B,true)+'A'+F(r)+' '+F(r)+' 0 0 1 '+F(L)+' '+F(B-r)+' V'+F(T+r)+' A'+F(r)+' '+F(r)+' 0 0 1 '+F(L+r)+' '+F(T)+' Z';
+  const smooth=(a,closed)=>{   /* кривая Катмулла-Рома через точки -> кубические Безье */
+    const n=a.length;if(n<3)return '';
+    const g=i=>closed?a[(i%n+n)%n]:a[Math.max(0,Math.min(n-1,i))];
+    let d='M'+F(a[0][0])+' '+F(a[0][1])+' ';
+    for(let i=0,m=closed?n:n-1;i<m;i++){
+      const p0=g(i-1),p1=g(i),p2=g(i+1),p3=g(i+2);
+      d+='C'+F(p1[0]+(p2[0]-p0[0])/6)+' '+F(p1[1]+(p2[1]-p0[1])/6)+' '+F(p2[0]-(p3[0]-p1[0])/6)+' '+F(p2[1]-(p3[1]-p1[1])/6)+' '+F(p2[0])+' '+F(p2[1])+' ';
+    }
+    return d+(closed?'Z':'');
   };
   island.classList.add('wv');
-  {const d0=sil(0);pc.setAttribute('d',d0);pf.setAttribute('d',d0);   /* заливка рисуется прямо в SVG (без clip-path: на нём в WebView2 появлялись кадры-призраки с глазами) */
+  const P0=perim(0);
+  {const d0=smooth(P0.map(q=>[q.X,q.Y]),true);pc.setAttribute('d',d0);pf.setAttribute('d',d0);   /* заливка рисуется прямо в SVG (без clip-path: на нём в WebView2 появлялись кадры-призраки с глазами) */
    const pt=$('#lqImg'),im=$('#lqImgEl');
    if(BG_IMG){pt.setAttribute('width',Wb);pt.setAttribute('height',Hb);im.setAttribute('width',Wb);im.setAttribute('height',Hb);
      if(im.dataset.src!==BG_IMG){im.dataset.src=BG_IMG;im.setAttribute('href',BG_IMG);}
      pi.setAttribute('d',d0);}else pi.setAttribute('d','');}
-  po.setAttribute('d',sil(.5));   /* рамка острова: та же форма, 1px */
-  {const r=R-.5,B=Hb-.5;pl.setAttribute('d','M'+F(.5+r)+' '+F(B)+' '+wave(.5+r,Wb-.5-r,B,false));}   /* яркая линия волны поверх рамки */
+  const P5=perim(.5);
+  po.setAttribute('d',smooth(P5.map(q=>[q.X,q.Y]),true));   /* рамка острова: та же форма, 1px */
+  {/* яркая линия волны поверх нижней кромки: от левого края ровного участка к правому */
+    const bi=[];P5.forEach((q,i)=>{if(q.k==='b')bi.push(i);});
+    if(bi.length&&waveOn){const n=P5.length,line=[P5[(bi[bi.length-1]+1)%n],...bi.slice().reverse().map(i=>P5[i])];pl.setAttribute('d',smooth(line.map(q=>[q.X,q.Y]),false));}
+    else pl.setAttribute('d','');}
 }
 
 /* ---------- буфер ---------- */
