@@ -75,6 +75,42 @@ html[data-season] .island{background-image:var(--season-grad,none)}
 .liquid .ll{fill:none;stroke:url(#lqGrad);stroke-width:1px;filter:drop-shadow(0 4px 6px color-mix(in srgb,var(--accent) 45%,transparent))}
 .island.wave .liquid{opacity:1}
 .island.expanded .liquid{opacity:0}
+
+/* ТЕМА «ЖИДКОЕ СТЕКЛО» (в духе iOS Liquid Glass). Окно прозрачное, настоящего размытия рабочего стола у WebView2 нет,
+   поэтому стекло рисуется слоями: полупрозрачная тонированная заливка, блик сверху, светлая кромка и преломление по краю.
+   Свой фон острова при этом остаётся: он просвечивает сквозь стекло (прозрачность - ползунок «фон»). */
+html[data-theme="glass"]{
+  --bg:#1b1b26;--panel:rgba(255,255,255,.07);--card:rgba(255,255,255,.09);--card2:rgba(255,255,255,.15);--line:rgba(255,255,255,.22);
+  --text:#fff;--muted:rgba(255,255,255,.76);--dim:rgba(255,255,255,.48);
+  --glass-a:calc(var(--opacity)*.36);
+  --glass-base:color-mix(in srgb,#262634 calc(var(--glass-a)*100%),transparent);
+  --glass-fill:linear-gradient(135deg,rgba(255,255,255,.24) 0%,rgba(255,255,255,.08) 32%,rgba(255,255,255,.03) 60%,rgba(255,255,255,.15) 100%);
+}
+html[data-theme="glass"] .island{
+  background-color:var(--glass-base);background-image:var(--glass-fill),var(--season-grad,none);
+  border:1px solid rgba(255,255,255,.34);
+  box-shadow:0 18px 40px -14px rgba(0,0,0,.6),0 2px 12px rgba(0,0,0,.28),0 0 28px -12px color-mix(in srgb,var(--accent) 60%,transparent);
+}
+html[data-theme="glass"] .island::before{filter:saturate(1.6) contrast(1.05)}
+/* блик и кромка лежат ПОВЕРХ картинки фона, поэтому с фоном остаётся ощущение стекла */
+html[data-theme="glass"] .island::after{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;z-index:0;
+  background:radial-gradient(120% 80% at 14% -18%,rgba(255,255,255,.34),transparent 58%),radial-gradient(90% 70% at 92% 125%,rgba(255,255,255,.16),transparent 62%);
+  box-shadow:inset 0 1.5px 1px rgba(255,255,255,.7),inset 0 -1.5px 2px rgba(255,255,255,.22),inset 1.5px 0 1px rgba(255,255,255,.28),inset -1.5px 0 1px rgba(255,255,255,.2),inset 0 0 26px rgba(255,255,255,.1)}
+html[data-theme="glass"] .island.wave.wv:not(.expanded)::after{display:none}
+html[data-theme="glass"] .island.wave.wv:not(.expanded){box-shadow:none}
+html[data-theme="glass"] .liquid-bg{background-color:var(--glass-base);background-image:var(--glass-fill),var(--season-grad,none)}
+html[data-theme="glass"] .liquid-bg::before{filter:saturate(1.6) contrast(1.05)}
+html[data-theme="glass"] .liquid .lo{stroke:rgba(255,255,255,.42)}
+html[data-theme="glass"] .liquid .ll{stroke:rgba(255,255,255,.8);filter:drop-shadow(0 2px 6px rgba(255,255,255,.4))}
+html[data-theme="glass"] .island.alert{background-color:var(--glass-base)}
+html[data-theme="glass"] .pill,html[data-theme="glass"] .panel{text-shadow:0 1px 2px rgba(0,0,0,.35)}
+html[data-theme="glass"] .tabs{border-bottom-color:rgba(255,255,255,.18)}
+html[data-theme="glass"] .tab.on{background:linear-gradient(150deg,rgba(255,255,255,.28),rgba(255,255,255,.1));box-shadow:inset 0 1px 0 rgba(255,255,255,.5),inset 0 0 0 1px rgba(255,255,255,.22)}
+html[data-theme="glass"] .card{background:linear-gradient(150deg,rgba(255,255,255,.2),rgba(255,255,255,.06));border-color:rgba(255,255,255,.24);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.45),0 6px 18px -8px rgba(0,0,0,.4);backdrop-filter:blur(16px) saturate(1.6)}
+html[data-theme="glass"] .tile,html[data-theme="glass"] .btn:not(.pri){background:linear-gradient(150deg,rgba(255,255,255,.22),rgba(255,255,255,.07));border-color:rgba(255,255,255,.26);box-shadow:inset 0 1px 0 rgba(255,255,255,.45)}
+html[data-theme="glass"] .inp{background:rgba(255,255,255,.1);border-color:rgba(255,255,255,.24);box-shadow:inset 0 1px 3px rgba(0,0,0,.25)}
+html[data-theme="glass"] .pill-call,html[data-theme="glass"] .pill-alert{text-shadow:0 1px 2px rgba(0,0,0,.4)}
 .pill{position:absolute;inset:0;display:flex;align-items:center;gap:12px;padding:0 18px;cursor:pointer;transition:opacity .2s,transform .3s var(--ease)}
 .island.expanded .pill{opacity:0;transform:scale(.92);pointer-events:none}
 .char{width:34px;height:26px;display:flex;align-items:center;justify-content:center;gap:7px;flex:none;position:relative}
@@ -955,7 +991,7 @@ input[type=range]::-webkit-slider-thumb{appearance:none;width:14px;height:14px;b
             <div class="card">
               <h3>Вид острова</h3>
               <div id="lookControls"></div>
-              <div class="setting"><label>Тема</label><button class="btn sm" id="themeDark">Тёмная</button><button class="btn sm" id="themeLight">Светлая</button></div>
+              <div class="setting"><label>Тема</label><button class="btn sm" id="themeDark">Тёмная</button><button class="btn sm" id="themeLight">Светлая</button><button class="btn sm" id="themeGlass">Жидкое стекло</button></div>
               <div class="setting"><label>Цвет острова</label><div class="swatches" id="swatches"></div></div>
               <div class="setting"><label>Сезонная тема</label><div class="row" id="seasonBtns" style="flex-wrap:wrap;gap:6px"><button class="btn sm" data-season="off">Выкл</button><button class="btn sm" data-season="auto">Авто</button><button class="btn sm" data-season="spring">🌱 Весна</button><button class="btn sm" data-season="summer">☀️ Лето</button><button class="btn sm" data-season="autumn">🍂 Осень</button><button class="btn sm" data-season="winter">❄️ Зима</button></div></div>
               <div class="setting"><label>Свой фон (картинка или GIF)</label><div class="row" style="gap:6px"><button class="btn sm" id="bgPick">Выбрать</button><button class="btn sm" id="bgClear">Убрать</button><input type="file" id="bgFile" accept="image/*" hidden></div></div>
@@ -1225,6 +1261,7 @@ function applyCfg(){
   r.setProperty('--w',S.w+'px');r.setProperty('--h',S.h+'px');r.setProperty('--pill-w',S.pillW+'px');
   r.setProperty('--top',S.top+'px');r.setProperty('--scale',S.scale);r.setProperty('--opacity',S.opacity);
   r.setProperty('--blur',S.blur+'px');r.setProperty('--speed',S.speed+'s');
+  if(!['dark','light','glass'].includes(S.theme))S.theme='dark';
   document.documentElement.dataset.theme=S.theme;
   island.classList.toggle('music',!!S.music.playing);island.classList.toggle('wave',!!(S.liquid&&S.music.playing));
 }
@@ -3332,7 +3369,7 @@ hkApply();
 if(API&&API.autoHide)API.autoHide(S.autoHide);
 
 
-$('#ctrlTheme').onclick=()=>{S.theme=S.theme==='dark'?'light':'dark';applyCfg();renderSettings();save();if(API)API.windowsTheme(S.theme==='light');};
+$('#ctrlTheme').onclick=()=>{S.theme=S.theme==='dark'?'light':S.theme==='light'?'glass':'dark';applyCfg();renderSettings();save();if(API)API.windowsTheme(S.theme==='light');};
 $$('[data-power]').forEach(b=>b.onclick=()=>{if(confirm('Выполнить: '+b.textContent+'?'))API?API.power(b.dataset.power):toast('Работает только в приложении');});
 
 /* ---------- настройки ---------- */
@@ -3355,6 +3392,7 @@ function renderSettings(){
   $('#swPillLy').classList.toggle('on',S.pillLy!==false);
   $('#swNotif').classList.toggle('on',S.nfOn!==false);
   if(typeof renderNfInfo==='function')renderNfInfo();
+  [['themeDark','dark'],['themeLight','light'],['themeGlass','glass']].forEach(([id,k])=>{const b=$('#'+id);if(b)b.classList.toggle('on',S.theme===k);});
   document.querySelectorAll('#seasonBtns [data-season]').forEach(b=>b.classList.toggle('on',b.dataset.season===S.season));
   $('#bgOp').value=S.bgOp;$('#bgOpOut').textContent=(+S.bgOp).toFixed(2);
 }
@@ -3363,6 +3401,7 @@ $('#swatches').onclick=e=>{const b=e.target.closest('[data-color]');if(b){S.acce
 $('#chars').onclick=e=>{const b=e.target.closest('[data-char]');if(b){S.character=b.dataset.char;renderChar();renderSettings();save();}};
 $('#themeDark').onclick=()=>{S.theme='dark';applyCfg();renderSettings();save();};
 $('#themeLight').onclick=()=>{S.theme='light';applyCfg();renderSettings();save();};
+$('#themeGlass').onclick=()=>{S.theme='glass';applyCfg();renderSettings();save();};
 $('#lookReset').onclick=()=>{Object.assign(S,{w:950,h:560,pillW:260,top:10,scale:1,opacity:.99,blur:0,speed:.60,accent:'#9b7cff',theme:'dark',character:'👾'});applyCfg();renderSettings();save();};
 $('#lookRandom').onclick=()=>{const r=(a,b)=>a+Math.random()*(b-a);Object.assign(S,{w:Math.round(r(700,1050)),h:Math.round(r(420,650)),pillW:Math.round(r(240,380)),opacity:+r(.75,.98).toFixed(2),blur:Math.round(r(10,40)),speed:+r(.25,.75).toFixed(2),accent:['#ff8a4c','#2aabee','#5bf0a5','#ffb020','#ff4fa3','#9b7cff'][Math.floor(Math.random()*6)]});applyCfg();renderSettings();save();};
 $('#swSound').onclick=()=>{S.sound=!S.sound;renderSound();renderSettings();if(audio)audio.muted=!S.sound;save();};
@@ -3641,7 +3680,7 @@ function nfKick(){if(!NF.loop)nfLoop();}
 function renderNfInfo(){
   const el=$('#nfInfo');if(!el)return;
   if(S.nfOn===false||!API){el.textContent='';return;}
-  const m={allowed:'Доступ к уведомлениям Windows есть.',denied:'Windows не даёт доступ к уведомлениям: Параметры → Конфиденциальность → Уведомления → разреши Nexora.',unsupported:'Эта версия Windows не поддерживает чтение уведомлений.',error:'Не удалось прочитать уведомления'+(NF.err?': '+NF.err:'.')};
+  const m={allowed:'Доступ к уведомлениям Windows есть.',denied:'Windows не даёт доступ к уведомлениям. Проверь, что в Параметры → Система → Уведомления включены уведомления у Telegram и Discord и не включён режим «Не беспокоить».',unsupported:'Эта версия Windows не поддерживает чтение уведомлений.',error:'Не удалось прочитать уведомления'+(NF.err?': '+NF.err:'.')};
   el.textContent=NF.st?(m[NF.st]||''):'Проверяю доступ к уведомлениям…';
 }
 $('#callAccept').onclick=async e=>{
