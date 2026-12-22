@@ -72,7 +72,7 @@ unsafe fn capture(app: &tauri::AppHandle, st: &AppState) -> windows::core::Resul
     let mut last_silent = false;
 
     while st.levels_on.load(Ordering::Relaxed) {
-        thread::sleep(Duration::from_millis(33));
+        thread::sleep(Duration::from_millis(if last_silent { 100 } else { 33 }));
         while cap.GetNextPacketSize()? > 0 {
             let mut data: *mut u8 = std::ptr::null_mut();
             let (mut frames, mut flags) = (0u32, 0u32);

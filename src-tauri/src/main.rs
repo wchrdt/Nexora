@@ -1079,13 +1079,23 @@ fn start_threads(app: AppHandle, st: Arc<AppState>) {
         let (app, st) = (app.clone(), st.clone());
         thread::spawn(move || {
             let mut cb = arboard::Clipboard::new().ok();
+            let (mut last_seq, mut tries) = (0u32, 0u8);
             loop {
                 thread::sleep(Duration::from_millis(1500));
+                /* буфер читаем, только если он изменился (раньше картинка пережималась каждые 1,5 с) */
+                #[cfg(windows)]
+                {
+                    let seq = unsafe { GetClipboardSequenceNumber() };
+                    if seq != last_seq { last_seq = seq; tries = 3; }
+                    if tries == 0 { continue; }
+                    tries -= 1;
+                }
                 if cb.is_none() {
                     cb = arboard::Clipboard::new().ok();
                 }
                 if let Some(c) = cb.as_mut() {
                     if let Ok(t) = c.get_text() {
+                        tries = 0;
                         let mut last = st.clip_last.lock().unwrap();
                         if !t.is_empty() && t != *last && t.len() < 20000 {
                             *last = t.clone();
@@ -1094,6 +1104,7 @@ fn start_threads(app: AppHandle, st: Arc<AppState>) {
                     } else if !st.clip_last.lock().unwrap().starts_with("img:") {
                         /* в буфере не текст: пробуем картинку (как в Electron — одна за раз, пока не сменится текст) */
                         if let Ok(img) = c.get_image() {
+                            tries = 0;
                             let url = extras::rgba_to_bmp_data_url(img.width, img.height, &img.bytes);
                             if !url.is_empty() {
                                 *st.clip_last.lock().unwrap() = format!("img:{}x{}:{}", img.width, img.height, url.len());
@@ -1118,8 +1129,10 @@ fn start_threads(app: AppHandle, st: Arc<AppState>) {
         let mut last_geo = false;
         let mut last_pos = (i32::MIN, i32::MIN);
         let mut tick: u32 = 0;
+        let mut idle: u32 = 0;
+        let mut seen = (i32::MIN, i32::MIN);
         loop {
-            thread::sleep(Duration::from_millis(50));
+            thread::sleep(Duration::from_millis(if idle > 40 { 100 } else { 50 }));
             let Some(win) = app.get_webview_window("main") else { continue };
             let geo = match (win.cursor_position(), win.inner_position(), win.scale_factor()) {
                 (Ok(c), Ok(p), Ok(sf)) => {
@@ -1128,7 +1141,12 @@ fn start_threads(app: AppHandle, st: Arc<AppState>) {
                     let y = (c.y - p.y as f64) / sf;
                     /* позиция курсора для персонажа на острове: только когда мышь сдвинулась */
                     let pos = (x as i32, y as i32);
-                    if pos != last_pos {
+                    /* далеко от острова мелкие движения мыши не шлём */
+                    let far = (x - r[0] - r[2] / 2.0).abs() > r[2] / 2.0 + 250.0 || y > r[1] + r[3] + 250.0;
+                    let moved = (pos.0 as i64 - last_pos.0 as i64).abs().max((pos.1 as i64 - last_pos.1 as i64).abs());
+                    idle = if pos != seen { 0 } else { idle.saturating_add(1) };
+                    seen = pos;
+                    if moved >= if far { 12 } else { 1 } {
                         last_pos = pos;
                         let _ = app.emit("cursor:pos", json!({ "x": pos.0, "y": pos.1 }));
                     }
@@ -1303,4 +1321,10 @@ fn main() {
             extras::shutdown();
         }
     });
+}
+
+#[cfg(windows)]
+#[link(name = "user32")]
+extern "system" {
+    fn GetClipboardSequenceNumber() -> u32;
 }

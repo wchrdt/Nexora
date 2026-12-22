@@ -645,6 +645,8 @@ input[type=range]::-webkit-slider-thumb{appearance:none;width:14px;height:14px;b
   .tabs{overflow-x:auto}
   .tab span:last-child{display:none}
 }
+#viz{contain:layout style}
+.island.expanded .pill *{animation-play-state:paused!important}
 </style>
 </head>
 <body>
@@ -1367,7 +1369,7 @@ setInterval(()=>{
 function expand(tab){
   if(NF&&NF.call)nfEndCall();   /* клик по острову во время звонка: плашка звонка убирается */
   if(tab)setTab(tab);
-  S.expanded=true;expandedAt=Date.now();island.classList.add('expanded');island.classList.remove('alert');
+  S.expanded=true;expandedAt=Date.now();island.classList.add('expanded');island.classList.remove('alert');setTimeout(schedLoop);
   Sound.play('open');hit(true);
   if(S.tab==='home')refreshNet();
   if(API&&API.active){API.active(true);API.sys().then(s=>{if(!s)return;S.sys=s;if(S.expanded&&S.tab==='home')renderHome();}).catch(()=>{});}
@@ -1381,7 +1383,7 @@ function collapse(){
   netReset();   /* список приложений сворачивается и «залипание» снимается вместе с островом */
   const a=document.activeElement;if(a&&a.tagName==='WEBVIEW'){try{a.blur();}catch(e){}}   /* фокус не должен «залипать» в окне Яндекса */
   wvEditing=false;
-  S.expanded=false;island.classList.remove('expanded');hit(false);if(API&&API.active)API.active(false);Sound.play('close');
+  if(S.expanded)island._col=performance.now();S.expanded=false;island.classList.remove('expanded');hit(false);if(API&&API.active)API.active(false);Sound.play('close');
   try{if(LY.open){LY.open=false;$('#lyrics').classList.remove('open');$('#lyExpand').textContent='Развернуть текст ▾';}}catch(e){}
   lyxSync();   /* в свёрнутом острове текст песни не показывается: сворачиваем и «развёрнутый» вид */
   try{syncMusicWin(true);}catch(e){}   /* окно музыки уходит за экран вместе со сворачиванием */
@@ -1576,6 +1578,7 @@ function fxKick(){
 }
 function fxFrame(now,id){
   if(id!==FX.id)return;
+  if(now-FX.t<10){requestAnimationFrame(t=>fxFrame(t,id));return;}   /* на 144-240 Гц не считаем каждый кадр */
   const dt=Math.min(.05,Math.max(.001,(now-FX.t)/1000));FX.t=now;
   let busy=false;
   /* 1. персонаж: плавно смотрит на курсор */
@@ -2456,7 +2459,7 @@ async function runProbe(){
   try{
     /* заодно сообщаем странице, надо ли глушить её звук (SoundCloud играет через виджет) */
     const want=webSite==='soundcloud'&&!!scCurrentUrl;
-    const p=JSON.parse((await wvEval('window.__islMute='+want+';'+WV_PROBE))||'{}');
+    const p=JSON.parse((await wvEval(hideJs(!musicShown)+'window.__islMute='+want+';'+WV_PROBE))||'{}');
     if(p&&webSite==='soundcloud'){
       /* выбрали трек на сайте SoundCloud — отдаём его виджету (в Electron это делал did-navigate) */
       const tu=scTrackUrl(p.href||'');
@@ -2550,6 +2553,8 @@ function loadSoundCloudUrl(url,autoPlay=true){
    Отдельное окно WebView2 поверх области .music-embed (создаёт и двигает Rust). Вне вкладки «Музыка» оно уходит за экран, но не закрывается. */
 let musicWinOn=false,musicKey='',musicPending='',musicBusy=false,curInside=false,lvOn=false;
 function overlayOpen(){return ['#ask','#palette','#shot'].some(q=>{const e=$(q);return e&&e.classList.contains('open');});}
+let musicShown=true;
+const hideJs=v=>'window.__islHide&&window.__islHide('+v+');';
 function syncMusicWin(force){
   if(!API||!API.musicPlace||!webSite||musicBusy)return;
   const box=$('.music-embed');if(!box)return;
@@ -2564,12 +2569,14 @@ function syncMusicWin(force){
   const key=show?[wx,wy,ww,wh,cl,ct,cw,ch].map(Math.round).join(','):'off';
   if(!force&&musicWinOn&&key===musicKey)return;
   musicKey=key;
+  musicShown=!!show;
+  if(show&&musicWinOn)Promise.resolve(wvEval(hideJs(false))).catch(()=>{});   /* сначала включаем отрисовку, потом показываем */
   const url=musicWinOn?null:(musicPending||MUSIC_SOURCES[webSite].url);
   let rad=14;
   try{const cs=getComputedStyle(box),k=box.offsetWidth?r.width/box.offsetWidth:1;rad=Math.max(0,(parseFloat(cs.borderTopLeftRadius)||14)*k-pad);}catch(e){}
   musicBusy=true;
   Promise.resolve(API.musicPlace(url,wx,wy,ww,wh,show,rad,cl,ct,cw,ch))
-    .then(ok=>{if(ok){if(!musicWinOn)musicPending='';musicWinOn=true;}else if(!musicWinOn)musicKey='';})
+    .then(ok=>{if(ok){if(!musicWinOn)musicPending='';musicWinOn=true;if(!show)Promise.resolve(wvEval(hideJs(true))).catch(()=>{});}else if(!musicWinOn)musicKey='';})
     .catch(()=>{musicKey='';})
     .finally(()=>{musicBusy=false;});
 }
@@ -2864,15 +2871,20 @@ function kickRepaint(){const st=document.querySelector('.stage');if(!st)return;s
 try{new ResizeObserver(()=>{
   liqSz.w=island.clientWidth;liqSz.h=island.clientHeight;
   liqChangedAt=performance.now();
+  if(!S.expanded&&S.liquid)drawLiquid(liqChangedAt);
   clearTimeout(liqKickT);liqKickT=setTimeout(()=>{if(!S.expanded)kickRepaint();},260);
 }).observe(island);}catch(e){}
+function setD(e,v){if(e._d!==v){e._d=v;e.setAttribute('d',v);}}   /* не перерисовываем то же самое */
+let vzH=0;
+function vizHeight(){return vzH||(vzH=vizEl.clientHeight);}
 function drawLiquid(t){
   const pl=$('#liquidLine'),po=$('#liquidOutline'),pc=$('#liquidClipPath'),pf=$('#liquidFill'),pi=$('#liquidImg');
   const waveOn=!!(S.liquid&&island.classList.contains('wave')),bubOn=!!(S.liquid&&FX.bub>.004);
   /* пока остров меняет размер (раскрытие, сворачивание, строка текста), силуэт не рисуем: остаются обычные фон и рамка.
      Раньше силуэт включался сразу на сворачивании и «гнался» за сжимающимся островом - отсюда призраки и двойные рамки */
-  const settled=performance.now()-liqChangedAt>180;
-  if((!waveOn&&!bubOn)||S.expanded||!settled){pl.setAttribute('d','');po.setAttribute('d','');pc.setAttribute('d','');pf.setAttribute('d','');pi.setAttribute('d','');island.classList.remove('wv');island.classList.remove('bub');return;}
+  const settled=!island._col||performance.now()-Math.max(island._col,liqChangedAt)>180;
+  if(settled)island._col=0;
+  if((!waveOn&&!bubOn)||S.expanded||!settled){setD(pl,'');setD(po,'');setD(pc,'');setD(pf,'');setD(pi,'');island.classList.remove('wv');island.classList.remove('bub');return;}
   island.classList.toggle('bub',!waveOn);
   const N=36,pts=[];   /* точки волны: [u 0..1 вдоль нижней кромки, d - опускание вниз в px] */
   const f=getFreq();
@@ -2927,17 +2939,17 @@ function drawLiquid(t){
   };
   island.classList.add('wv');
   const P0=perim(0);
-  {const d0=smooth(P0.map(q=>[q.X,q.Y]),true);pc.setAttribute('d',d0);pf.setAttribute('d',d0);   /* заливка рисуется прямо в SVG (без clip-path: на нём в WebView2 появлялись кадры-призраки с глазами) */
+  {const d0=smooth(P0.map(q=>[q.X,q.Y]),true);setD(pc,d0);setD(pf,d0);   /* заливка рисуется прямо в SVG (без clip-path: на нём в WebView2 появлялись кадры-призраки с глазами) */
    const pt=$('#lqImg'),im=$('#lqImgEl');
    if(BG_IMG){pt.setAttribute('width',Wb);pt.setAttribute('height',Hb);im.setAttribute('width',Wb);im.setAttribute('height',Hb);
      if(im.dataset.src!==BG_IMG){im.dataset.src=BG_IMG;im.setAttribute('href',BG_IMG);}
-     pi.setAttribute('d',d0);}else pi.setAttribute('d','');}
+     setD(pi,d0);}else setD(pi,'');}
   const P5=perim(.5);
-  po.setAttribute('d',smooth(P5.map(q=>[q.X,q.Y]),true));   /* рамка острова: та же форма, 1px */
+  setD(po,smooth(P5.map(q=>[q.X,q.Y]),true));   /* рамка острова: та же форма, 1px */
   {/* яркая линия волны поверх нижней кромки: от левого края ровного участка к правому */
     const bi=[];P5.forEach((q,i)=>{if(q.k==='b')bi.push(i);});
-    if(bi.length&&waveOn){const n=P5.length,line=[P5[(bi[bi.length-1]+1)%n],...bi.slice().reverse().map(i=>P5[i])];pl.setAttribute('d',smooth(line.map(q=>[q.X,q.Y]),false));}
-    else pl.setAttribute('d','');}
+    if(bi.length&&waveOn){const n=P5.length,line=[P5[(bi[bi.length-1]+1)%n],...bi.slice().reverse().map(i=>P5[i])];setD(pl,smooth(line.map(q=>[q.X,q.Y]),false));}
+    else setD(pl,'');}
 }
 
 /* ---------- буфер ---------- */
@@ -3808,7 +3820,7 @@ function showAlert(ico,title,sub,again,againLabel){
   if(isTyping()||NF.call){toast(title+(sub?': '+sub:''));return;}
   $('#alertIco').textContent=ico;$('#alertTitle').textContent=title;$('#alertSub').textContent=sub;
   alertAgainFn=again||null;$('#alertAgain').textContent=againLabel||'Ещё раз';$('#alertAgain').style.display=again?'block':'none';
-  island.classList.remove('expanded');island.classList.add('alert');S.expanded=false;if(API&&API.active)API.active(false);
+  if(S.expanded)island._col=performance.now();island.classList.remove('expanded');island.classList.add('alert');S.expanded=false;if(API&&API.active)API.active(false);
   Sound.play('alert');/* hit(true) здесь не нужен: плашку и так ловит Rust по её прямоугольнику, а hit(true) делал глухим весь рабочий стол на 5 секунд */clearTimeout(alertTimer);alertTimer=setTimeout(()=>{island.classList.remove('alert');hit(S.expanded);},5000);
 }
 $('#alertOk').onclick=()=>{clearTimeout(alertTimer);island.classList.remove('alert');hit(S.expanded);charState('');};
@@ -3834,7 +3846,7 @@ function nfShowCall(n){
   $('#callName').textContent=name||'Discord';
   $('#callSub').textContent='Входящий звонок Discord';
   clearTimeout(alertTimer);
-  island.classList.remove('expanded');island.classList.add('alert','call');S.expanded=false;
+  if(S.expanded)island._col=performance.now();island.classList.remove('expanded');island.classList.add('alert','call');S.expanded=false;
   if(API&&API.active)API.active(false);
   Sound.play('alert');
   NF.ring=setInterval(()=>Sound.play('alert'),2000);
@@ -3905,12 +3917,13 @@ $('#modeChip').onclick=()=>toast(API?'Нативный режим: прозра�
 let last=performance.now(),acc=0,lastDraw=0,lastTime='',lastW='';
 const vizEl=$('#viz'),vizBars=$$('#viz i'),eqBars=$$('#pillEq i');let barsHigh=false;
 let rafId=0,tmId=0;
+try{new ResizeObserver(()=>{vzH=vizEl.clientHeight;}).observe(vizEl);}catch(e){}
 function schedLoop(){
   /* один-единственный запланированный кадр; если rAF «заснул» (окно сочли скрытым), сторож ниже перезапустит цикл */
   cancelAnimationFrame(rafId);clearTimeout(tmId);
   /* пока играет звук, рядом с rAF ставим запасной таймер: если окно сочли скрытым и rAF замер, цикл ведёт таймер (кто сработал первым, тот и рисует) */
-  if(vizOn()){rafId=requestAnimationFrame(loop);tmId=setTimeout(()=>loop(performance.now()),50);}
-  else tmId=setTimeout(()=>loop(performance.now()),1000);
+  if(vizOn()&&(S.expanded?(S.tab==='home'||vizHeight()>0):S.liquid)){rafId=requestAnimationFrame(loop);tmId=setTimeout(()=>loop(performance.now()),50);}
+  else tmId=setTimeout(()=>loop(performance.now()),vizOn()?250:1000);   /* рисовать нечего - 60 кадров не нужны */
 }
 function loop(t){
   schedLoop();
@@ -3926,7 +3939,7 @@ function loop(t){
   drawLiquid(t);
   if(on&&!S.liquid){const f0=getFreq();if(f0)peakUpd(f0);}   /* масштаб полос не должен зависеть от переключателя «жидкая волна» */
   if(!(on&&S.expanded)&&barsHigh){vizBars.forEach(b=>b.style.height='3px');barsHigh=false;}   /* полосы не зависают на последнем кадре */
-  if(on&&S.expanded){barsHigh=true;const f=getFreq();const vH=Math.max(12,(vizEl.clientHeight||38)-2),k=vH/38;vizBars.forEach((b,i)=>b.style.height=Math.min(vH,3+(f?(f[i*2]||0)/lqPeak*34:(Math.sin(t/220+i*.55)*.5+.5)*22)*k)+'px');}
+  if(on&&S.expanded){barsHigh=true;const f=getFreq();const vH=Math.max(12,(vizHeight(t)||38)-2),k=vH/38;vizBars.forEach((b,i)=>{const h=Math.round(Math.min(vH,3+(f?(f[i*2]||0)/lqPeak*34:(Math.sin(t/220+i*.55)*.5+.5)*22)*k)*2)/2+'px';if(b.style.height!==h)b.style.height=h;});}
 }
 setInterval(()=>{if(performance.now()-last>2500)loop(performance.now());},1500);   /* сторож: цикл отрисовки не должен замирать навсегда */
 

@@ -18,6 +18,13 @@ fn set_music_err(e: String) {
 
 /* target=_blank и window.open открываем в этом же окне (иначе вход в аккаунт Яндекса открывается «в никуда») */
 const INIT_JS: &str = r#"(function(){
+  /* окно музыки спрятано: страницу не рисуем, анимации идут 5 раз в секунду; звук и скрипты работают */
+  var raf=window.requestAnimationFrame.bind(window),caf=window.cancelAnimationFrame.bind(window),T=new Map(),n=0,hid=false;
+  window.__islHide=function(v){hid=!!v;var d=document.documentElement;if(d)d.style.opacity=hid?'0':'';};
+  window.requestAnimationFrame=function(cb){if(!hid)return raf(cb);var id=-(++n);T.set(id,setTimeout(function(){T.delete(id);cb(performance.now());},200));return id;};
+  window.cancelAnimationFrame=function(id){if(id<0){clearTimeout(T.get(id));T.delete(id);}else caf(id);};
+})();
+(function(){
   try{
     window.open=function(u){if(u){location.href=u;}return null;};
     document.addEventListener('click',function(e){
