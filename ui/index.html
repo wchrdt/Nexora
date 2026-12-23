@@ -2871,7 +2871,6 @@ function kickRepaint(){const st=document.querySelector('.stage');if(!st)return;s
 try{new ResizeObserver(()=>{
   liqSz.w=island.clientWidth;liqSz.h=island.clientHeight;
   liqChangedAt=performance.now();
-  if(!S.expanded&&S.liquid)drawLiquid(liqChangedAt);
   clearTimeout(liqKickT);liqKickT=setTimeout(()=>{if(!S.expanded)kickRepaint();},260);
 }).observe(island);}catch(e){}
 function setD(e,v){if(e._d!==v){e._d=v;e.setAttribute('d',v);}}   /* не перерисовываем то же самое */
@@ -2882,8 +2881,7 @@ function drawLiquid(t){
   const waveOn=!!(S.liquid&&island.classList.contains('wave')),bubOn=!!(S.liquid&&FX.bub>.004);
   /* пока остров меняет размер (раскрытие, сворачивание, строка текста), силуэт не рисуем: остаются обычные фон и рамка.
      Раньше силуэт включался сразу на сворачивании и «гнался» за сжимающимся островом - отсюда призраки и двойные рамки */
-  const settled=!island._col||performance.now()-Math.max(island._col,liqChangedAt)>180;
-  if(settled)island._col=0;
+  const settled=performance.now()-liqChangedAt>180;
   if((!waveOn&&!bubOn)||S.expanded||!settled){setD(pl,'');setD(po,'');setD(pc,'');setD(pf,'');setD(pi,'');island.classList.remove('wv');island.classList.remove('bub');return;}
   island.classList.toggle('bub',!waveOn);
   const N=36,pts=[];   /* точки волны: [u 0..1 вдоль нижней кромки, d - опускание вниз в px] */

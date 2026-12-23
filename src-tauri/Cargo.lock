@@ -4397,7 +4397,7 @@ dependencies = [
 
 [[package]]
 name = "nexora"
-version = "1.9.32"
+version = "1.9.33"
 dependencies = [
  "arboard",
  "serde_json",
