@@ -1894,6 +1894,10 @@ function setMarq(el,text){
 }
 let pillLyText='';
 const _mCtx=document.createElement('canvas').getContext('2d');
+/* есть ли строка песни для свёрнутого острова: у LRCLIB - по таймкодам, у Яндекс Музыки - та, что подсвечена на странице */
+function pillHasLyrics(){
+  return S.pillLy!==false&&!!NP.has&&LY.key===NP.key&&LY.lines.length>0&&(LY.src==='yandex'?LY.idx>=0:LY.synced);
+}
 /* длинный текст не помещается в одну строку: остров становится выше и показывает две строки (третья обрезается многоточием) */
 function pillNeedsTwoRows(text){
   _mCtx.font='600 11.5px '+getComputedStyle(document.body).fontFamily;
@@ -1902,9 +1906,9 @@ function pillNeedsTwoRows(text){
 }
 function updatePill(){
   setCoverEl($('#pillArt'),NP.cover);
-  /* одна статичная строка внизу острова: текущая строка песни (если есть синхронный текст), иначе «Исполнитель — Название» */
+  /* одна статичная строка внизу острова: текущая строка песни (если известна), иначе «Исполнитель — Название» */
   const title=NP.artist?`${NP.artist} — ${NP.title}`:(NP.title||'—');
-  const lyOn=S.pillLy!==false&&!!NP.has&&LY.synced&&LY.key===NP.key&&LY.lines.length>0&&!lyLocked();
+  const lyOn=pillHasLyrics();
   island.classList.toggle('lyr',lyOn);
   const cur=lyOn&&LY.idx>=0&&LY.lines[LY.idx]?String(LY.lines[LY.idx].text||'').trim():'';
   const line=cur||title;
@@ -1948,7 +1952,7 @@ function applyNP(n){
   island.classList.toggle('music',NP.playing);
   island.classList.toggle('wave',!!(S.liquid&&NP.playing));
   if(key!==prevKey||NP.cover!==prevCover)updatePill();
-  if(key!==prevKey){LK.liked=false;LK.found=false;LK.hold=0;LY.retried=false;LY.weOpened=false;lyricsFor();}
+  if(key!==prevKey){LK.liked=false;LK.found=false;LK.hold=0;LY.retried=false;lyricsFor();}
   try{renderLike();}catch(e){}
 }
 
@@ -2021,7 +2025,7 @@ setInterval(()=>{
 
 /* --- текст песни: Яндекс Музыка (если открыт в окне), иначе LRCLIB с синхронизацией по времени --- */
 function lyLocked(){return LY.src==='yandex'||LY.src==='sc';}   /* текст из самой страницы/описания трека не перезаписываем поиском */
-const LY={scSig:'',open:false,staleSig:'',staleAt:0,key:'',lines:[],synced:false,src:'',idx:-2,token:0,state:'idle',ysig:'',ymiss:0,openTried:'',weOpened:false,retried:false,retryT:0};
+const LY={scSig:'',open:false,staleSig:'',staleAt:0,key:'',lines:[],synced:false,src:'',idx:-2,token:0,state:'idle',ysig:'',ymiss:0,openTried:'',weOpened:false,retried:false,retryT:0,since:0,liveAt:0};
 function parseLrc(t){
   const out=[];
   String(t||'').split(/\r?\n/).forEach(l=>{
@@ -2217,6 +2221,7 @@ function lyxSync(){
 }
 function lyricsFor(force){
   if(LY.key!==NP.key&&LY.ysig){LY.staleSig=LY.ysig;LY.staleAt=Date.now();}   /* текст прошлого трека может ещё висеть на странице Яндекса */
+  if(LY.key!==NP.key)LY.since=Date.now();
   LY.key=NP.key;LY.lines=[];LY.synced=false;LY.src='';LY.idx=-2;LY.ysig='';LY.ymiss=0;LY.open=false;LY.scSig='';
   try{$('#lyrics').scrollTop=0;}catch(e){}
   LY.scNote='';
@@ -2325,22 +2330,33 @@ async function fetchLrclib(artist,title,dur,tok){
   }catch(e){if(tok===LY.token&&!lyLocked())LY.state='none';}
   if(tok===LY.token&&!lyLocked())renderLyricsBox();
 }
-/* Яндекс Музыка: если панель текста в окне открыта — берём текст оттуда; а если закрыта, один раз пробуем открыть её сами
-   (только когда пользователь не смотрит на вкладку «Музыка»), прочитать текст и закрыть обратно */
+/* Яндекс Музыка: если панель текста в окне открыта — берём текст и подсвеченную строку оттуда; а если закрыта, открываем её сами
+   (только когда пользователь не смотрит на вкладку «Музыка»). Для строки на свёрнутом острове панель должна оставаться открытой,
+   поэтому закрываем открытое нами при переходе на вкладку «Музыка» (или сразу после чтения, если строка на острове выключена) */
 function applyProbeLyrics(p){
   if(!NP.has||norm(p.title)!==norm(NP.title))return;
+  const onPage=!!(S.expanded&&S.tab==='music'),forPill=S.pillLy!==false;
   if(p.ly&&p.ly.length>=3){
-    LY.ymiss=0;
+    LY.ymiss=0;LY.liveAt=Date.now();
     const sig=p.ly.length+'|'+p.ly[0]+'|'+p.ly[p.ly.length-1];
     if(LY.staleSig&&sig===LY.staleSig&&Date.now()-LY.staleAt<8000)return;   /* это ещё старый трек */
     if(LY.ysig!==sig){LY.staleSig='';LY.ysig=sig;LY.token++;LY.lines=p.ly.map(text=>({t:-1,text}));LY.src='yandex';LY.synced=false;LY.state='ok';renderLyricsBox();}
     if(typeof p.lyIdx==='number')setLyIdx(p.lyIdx);
-    if(LY.weOpened&&!(S.expanded&&S.tab==='music')){LY.weOpened=false;wvEval(WV_LY_TOGGLE);}   /* сами открыли — сами закрыли */
-  }else if(!LY.lines.length&&(LY.state==='none'||LY.state==='loading')&&p.lyBtn&&LY.openTried!==NP.key&&webSite==='yandex'&&!(S.expanded&&S.tab==='music')){
-    LY.openTried=NP.key;LY.weOpened=true;wvEval(WV_LY_TOGGLE);
-    /* если текст так и не появился — закрываем панель обратно, чтобы она не висела поверх страницы */
-    setTimeout(()=>{if(LY.weOpened&&!(S.expanded&&S.tab==='music')){LY.weOpened=false;wvEval(WV_LY_TOGGLE);}},5000);
+    if(LY.weOpened&&(onPage||!forPill)){LY.weOpened=false;LY.openTried='';wvEval(WV_LY_TOGGLE);}   /* сами открыли — сами закрыли */
+    return;
   }
+  /* панель закрыта: подсветка не обновляется, застывшую строку не держим */
+  if(LY.src==='yandex'&&LY.idx>=0&&Date.now()-LY.liveAt>4000)setLyIdx(-1);
+  if(onPage||!p.lyBtn||webSite!=='yandex'||LY.openTried===NP.key)return;
+  if(LY.synced||(LY.src==='yandex'&&!forPill))return;   /* таймкоды LRCLIB уже есть, либо текст Яндекса прочитан и подсветка не нужна */
+  if(Date.now()-LY.since<2500)return;   /* при смене трека открытая панель успевает обновиться сама: повторный клик закрыл бы её */
+  yaLyricsOpen();
+}
+function yaLyricsOpen(){
+  const key=NP.key,had=LY.weOpened,at=Date.now();
+  LY.openTried=key;LY.weOpened=true;wvEval(WV_LY_TOGGLE);
+  /* если текст так и не появился — возвращаем панель в прежнее состояние, чтобы она не висела поверх страницы */
+  setTimeout(()=>{if(NP.key===key&&LY.liveAt<at&&!(S.expanded&&S.tab==='music')){LY.weOpened=had;wvEval(WV_LY_TOGGLE);}},5000);
 }
 /* выполнить скрипт в окне музыки и получить результат (WebView2 отдаёт его JSON-строкой) */
 async function wvEval(code){
@@ -3970,7 +3986,7 @@ $('#alertAgain').onclick=()=>{clearTimeout(alertTimer);if(alertAgainFn)alertAgai
    Источник — системные уведомления Windows (notif.ps1). Показываем ТОЛЬКО если на острове сейчас нет текста песни:
    пока играет музыка и строки песни идут на острове, звонки и сообщения не выводятся. */
 function lyricsOnIsland(){
-  return S.pillLy!==false&&!!NP.has&&!!NP.playing&&!!LY.synced&&LY.key===NP.key&&LY.lines.length>0&&!lyLocked();
+  return !!NP.playing&&pillHasLyrics();
 }
 const CALL_RX=/(incoming\s+(voice\s+|video\s+)?call|is\s+calling|calling\s+you|входящ[а-яё]*\s+(голосов[а-яё]*\s+|видео[а-яё]*\s+)?(звонок|вызов)|звонит|вызывает|звонок\s+от)/i;
 function nfEndCall(){
