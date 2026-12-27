@@ -855,8 +855,8 @@ input[type=range]::-webkit-slider-thumb{appearance:none;width:14px;height:14px;b
               <div class="row" style="margin-bottom:7px">
                 <select class="inp" id="aiModel" style="flex:1">
                   <option value="qwen/qwen3.8-27b">Qwen 3.8 27B · по умолчанию</option>
-                  <option value="claude-sonnet-4-5">Claude Sonnet 4.5</option>
-                  <option value="claude-opus-4-5">Claude Opus 4.5</option>
+                  <option value="claude-sonnet-5-6">Claude Sonnet 5.6</option>
+                  <option value="claude-opus-5-6">Claude Opus 5.6</option>
                   <option value="claude-haiku-4-5">Claude Haiku 4.5</option>
                 </select>
                 <button class="btn sm" id="aiClear">Очистить</button>
@@ -1162,7 +1162,7 @@ input[type=range]::-webkit-slider-thumb{appearance:none;width:14px;height:14px;b
 
 <div class="toasts" id="toasts"></div>
 
-<script src="https://w.soundcloud.com/player/api.js"></script>
+<script src="scwidget.js"></script>
 <script>
 'use strict';
 
@@ -1216,14 +1216,24 @@ const S = {
 const LS='myisland.v2';
 /* Заметки дублируются в файл %APPDATA%\Nexora\notes.json: localStorage у WebView2 пишется на диск с задержкой
    и терялся при закрытии приложения/выключении ПК. */
-let nbTimer=null;
+let nbTimer=null,wiping=false;   /* wiping: после «Стереть всё» ничего не пишем, иначе обработчики закрытия страницы вернут данные */
+/* картинки буфера лежат в IndexedDB: в localStorage помещались только три небольшие */
+const imgStore=(()=>{
+  let db=null;
+  const open=()=>db||(db=new Promise((res,rej)=>{const q=indexedDB.open('nexora',1);q.onupgradeneeded=()=>q.result.createObjectStore('clips');q.onsuccess=()=>res(q.result);q.onerror=()=>{db=null;rej(q.error);};}));
+  const run=async(mode,fn)=>{const d=await open();return new Promise((res,rej)=>{const t=d.transaction('clips',mode),out=fn(t.objectStore('clips'));t.oncomplete=()=>res(out.result);t.onerror=t.onabort=()=>rej(t.error);});};
+  return {put:(id,v)=>run('readwrite',s=>s.put(v,id)),get:id=>run('readonly',s=>s.get(id)),del:id=>run('readwrite',s=>s.delete(id)),keys:()=>run('readonly',s=>s.getAllKeys()),clear:()=>run('readwrite',s=>s.clear())};
+})();
+const imgSaved=new Set();
+function keepImage(c){imgStore.put(c.id,c.dataUrl).then(()=>{imgSaved.add(c.id);save();}).catch(()=>{});}
 function nbFlush(){
   clearTimeout(nbTimer);
-  if(!API||!API.stateSave)return Promise.resolve(false);
+  if(wiping||!API||!API.stateSave)return Promise.resolve(false);
   try{return Promise.resolve(API.stateSave(JSON.stringify({at:S.notesAt||0,notes:S.notes,reminders:S.reminders}))).catch(()=>false);}catch(e){return Promise.resolve(false);}
 }
 function nbSoon(){clearTimeout(nbTimer);nbTimer=setTimeout(nbFlush,300);}
 function save(){
+  if(wiping)return false;
   nbSoon();
   /* save() не должен бросать исключения: раньше при переполнении localStorage (картинки из буфера по несколько МБ)
      он обрывал вызывающий код (например, включение обхода блокировок после запуска winws). */
@@ -1231,11 +1241,12 @@ function save(){
     let left=lim;
     const clips=S.clips.slice(0,80).map(c=>{
       if(!c||!c.dataUrl)return c;
+      if(imgSaved.has(c.id))return Object.assign({},c,{dataUrl:'',img:1});
       if(left>0&&c.dataUrl.length<=1200000){left--;return c;}
       return Object.assign({},c,{dataUrl:''});
     });
     return JSON.stringify({
-      cfg:{notesAt:S.notesAt||0,nfOn:S.nfOn,season:S.season,pillLy:S.pillLy,bgOp:S.bgOp,accent:S.accent,theme:S.theme,character:S.character,w:S.w,h:S.h,pillW:S.pillW,top:S.top,scale:S.scale,opacity:S.opacity,blur:S.blur,speed:S.speed,lg:S.lg||null,pinned:S.pinned,sound:S.sound,liquid:S.liquid,showProd:S.showProd,mvol:S.mvol,mvolTouched:S.mvolTouched,openSoundName:S.openSoundName||'',openSoundVol:S.openSoundVol,hotkeys:S.hotkeys||null,happPath:S.happPath||'',subUrl:S.subUrl||'',servers:(S.servers||[]).slice(0,300),srvSel:S.srvSel||'',subInfo:S.subInfo||''},
+      cfg:{notesAt:S.notesAt||0,nfOn:S.nfOn,season:S.season,pillLy:S.pillLy,bgOp:S.bgOp,accent:S.accent,theme:S.theme,character:S.character,w:S.w,h:S.h,pillW:S.pillW,top:S.top,scale:S.scale,opacity:S.opacity,blur:S.blur,speed:S.speed,lg:S.lg||null,pinned:S.pinned,musicSource:S.musicSource,aiModel:$('#aiModel').value,sound:S.sound,liquid:S.liquid,showProd:S.showProd,mvol:S.mvol,mvolTouched:S.mvolTouched,openSoundName:S.openSoundName||'',openSoundVol:S.openSoundVol,hotkeys:S.hotkeys||null,happPath:S.happPath||'',subUrl:S.subUrl||'',servers:(S.servers||[]).slice(0,300),srvSel:S.srvSel||'',subInfo:S.subInfo||''},
       clips, tiles:S.tiles, notes:S.notes, reminders:S.reminders,
       ai:S.ai.slice(-50), anthropicKey:S.anthropicKey, qwenKey:S.qwenKey, tgToken:S.tg.token, apps:S.apps, bp:S.bp, ah:S.autoHide
     });
@@ -1249,6 +1260,7 @@ function load(){
   try{
     const d=JSON.parse(localStorage.getItem(LS)||'null'); if(!d)return;
     Object.assign(S,d.cfg||{});
+    {const m=$('#aiModel'),v=d.cfg&&d.cfg.aiModel;if(v&&[...m.options].some(o=>o.value===v))m.value=v;}
     if(d.clips)S.clips=d.clips;
     if(d.tiles)S.tiles=d.tiles.filter(t=>!['record','clean','picker','command'].includes(t));
     if(d.notes)S.notes=d.notes;
@@ -1330,6 +1342,7 @@ document.addEventListener('transitionend',e=>{
   requestAnimationFrame(()=>requestAnimationFrame(()=>{s.style.opacity='';}));
 });
 function applyCfg(){
+  $('#btnPin').classList.toggle('on',!!S.pinned);
   const r=document.documentElement.style;
   const seasonK=seasonNow(),acc=seasonK?SEASONS[seasonK].accent:S.accent;
   r.setProperty('--accent',acc);
@@ -1389,12 +1402,14 @@ function collapse(){
   try{syncMusicWin(true);}catch(e){}   /* окно музыки уходит за экран вместе со сворачиванием */
   fxKick();
 }
-function hit(inside){if(API)API.hit(inside);}
+/* пока открыт редактор снимка или окно ввода, мышь должна оставаться у нас */
+function hit(inside){if(API)API.hit(inside||['#shot','#ask'].some(s=>$(s).classList.contains('open')));}
 function setTab(t){
   S.tab=t;
   $$('.tab').forEach(b=>b.classList.toggle('on',b.dataset.tab===t));
   $$('.page').forEach(p=>p.classList.toggle('on',p.dataset.page===t));
   renderTab(t);
+  if(t==='music'&&['yandex','soundcloud'].includes(S.musicSource)&&webSite!==S.musicSource)setTimeout(()=>setMusicSource(S.musicSource),0);
   netSyncSize();
   if(t==='home')refreshNet();
   try{syncMusicWin(false);}catch(e){}
@@ -1402,7 +1417,7 @@ function setTab(t){
   lyxSync();
 }
 $('#tabs').addEventListener('click',e=>{const b=e.target.closest('[data-tab]');if(b){setTab(b.dataset.tab);Sound.play('tick');}});
-$('#btnClose').onclick=()=>{S.pinned=false;collapse();};
+$('#btnClose').onclick=()=>{S.pinned=false;$('#btnPin').classList.remove('on');collapse();save();};
 $('#btnPin').onclick=()=>{S.pinned=!S.pinned;$('#btnPin').classList.toggle('on',S.pinned);save();};
 $('#pill').addEventListener('click',()=>expand());
 let hoverIn=null,hoverOut=null;
@@ -2240,8 +2255,8 @@ function lyricsFor(force){
   return lyPromise;
 }
 const lyCache=new Map();
-const lyFlat=s=>String(s||'').toLowerCase().replace(/ё/g,'е').replace(/[^a-z0-9а-я]+/g,'');
-function lyArtists(a){return String(a||'').split(/\s*(?:,|&|;|\/|\bfeat\.?\b|\bft\.?\b|\bx\b|\bи\b|\bwith\b)\s*/i).map(x=>x.trim()).filter(Boolean);}
+const lyFlat=s=>String(s||'').toLowerCase().replace(/ё/g,'е').replace(/[^\p{L}\p{N}]+/gu,'');
+function lyArtists(a){return String(a||'').split(/\s*(?:,|&|;|\/|\bfeat\.?\b|\bft\.?\b|\bx\b|(?<=\s)и(?=\s)|\bwith\b)\s*/i).map(x=>x.trim()).filter(Boolean);}
 function lyCleanTitle(t){
   return String(t||'')
     .replace(/\s*[\(\[][^\)\]]*(feat|ft\.|prod|remaster|live|version|edit|mix|radio|deluxe|ремастер|версия)[^\)\]]*[\)\]]/ig,'')
@@ -2955,8 +2970,25 @@ function clipType(t){if(/^https?:\/\//i.test(t))return 'link';if(/[{};=]|\b(cons
 function addClip(text,type='text',title='',dataUrl=''){
   if(!text&&!dataUrl)return;
   if(S.clips[0]?.text===text&&text)return;
-  S.clips.unshift({id:uid(),type:type||clipType(text),title:title||text.slice(0,90),text,dataUrl,at:Date.now(),pin:false});
-  S.clips=S.clips.slice(0,80);renderHome();renderClip();save();
+  if(dataUrl&&S.clips[0]?.dataUrl===dataUrl)return;   /* та же картинка, что уже лежит в буфере при запуске */
+  const c={id:uid(),type:type||clipType(text),title:title||text.slice(0,90),text,dataUrl,at:Date.now(),pin:false};
+  S.clips.unshift(c);trimClips();renderHome();renderClip();save();
+  if(dataUrl)keepImage(c);
+}
+/* закреплённое не вытесняется; незакреплённых картинок храним не больше 30, всего записей около 80 */
+function trimClips(){
+  let free=80-S.clips.filter(c=>c.pin).length,pics=30;
+  S.clips=S.clips.filter(c=>c.pin||((!(c.dataUrl||c.img)||pics-->0)&&free-->0));
+}
+async function clipsHydrate(){
+  for(const c of S.clips){
+    try{
+      if(c.dataUrl){await imgStore.put(c.id,c.dataUrl);imgSaved.add(c.id);}
+      else if(c.img){const v=await imgStore.get(c.id);if(v){c.dataUrl=v;imgSaved.add(c.id);}}
+    }catch(e){}
+  }
+  try{for(const k of await imgStore.keys())if(!S.clips.some(c=>c.id===k))await imgStore.del(k);}catch(e){}
+  renderHome();renderClip();save();
 }
 function copyClip(id){
   const c=S.clips.find(x=>x.id===id);if(!c)return;
@@ -3031,8 +3063,16 @@ function b64Dec(t){
   try{return new TextDecoder('utf-8',{fatal:true}).decode(bytes);}
   catch(e){throw new Error('внутри не текст UTF-8');}
 }
-function translit(s){const m={'а':'a','б':'b','в':'v','г':'g','д':'d','е':'e','ё':'yo','ж':'zh','з':'z','и':'i','й':'y','к':'k','л':'l','м':'m','н':'n','о':'o','п':'p','р':'r','с':'s','т':'t','у':'u','ф':'f','х':'kh','ц':'ts','ч':'ch','ш':'sh','щ':'shch','ъ':'','ы':'y','ь':'','э':'e','ю':'yu','я':'ya'};return [...s].map(c=>{const l=c.toLowerCase(),r=m[l]||c;return c===l?r:r[0].toUpperCase()+r.slice(1);}).join('');}
-function layout(s){const en='qwertyuiop[]asdfghjkl;\'zxcvbnm,./',ru='йцукенгшщзхъфывапролджэячсмитьбю.';let out='';for(const c of s){let i=en.indexOf(c.toLowerCase());if(i>=0){const r=ru[i];out+=c===c.toLowerCase()?r:r.toUpperCase();}else{i=ru.indexOf(c.toLowerCase());out+=i>=0?(c===c.toLowerCase()?en[i]:en[i].toUpperCase()):c;}}return out;}
+function translit(s){const m={'а':'a','б':'b','в':'v','г':'g','д':'d','е':'e','ё':'yo','ж':'zh','з':'z','и':'i','й':'y','к':'k','л':'l','м':'m','н':'n','о':'o','п':'p','р':'r','с':'s','т':'t','у':'u','ф':'f','х':'kh','ц':'ts','ч':'ch','ш':'sh','щ':'shch','ъ':'','ы':'y','ь':'','э':'e','ю':'yu','я':'ya'};return [...s].map(c=>{const l=c.toLowerCase(),r=l in m?m[l]:c;return c===l?r:r.charAt(0).toUpperCase()+r.slice(1);}).join('');}
+/* по клавишам, в одну сторону: каких букв в тексте больше, из той раскладки и переводим
+   (раньше точка и запятая в русском тексте превращались в «ю» и «б») */
+function layout(s){
+  const en="qwertyuiop[]asdfghjkl;'zxcvbnm,./`QWERTYUIOP{}ASDFGHJKL:\"ZXCVBNM<>?~",
+        ru="йцукенгшщзхъфывапролджэячсмитьбю.ёЙЦУКЕНГШЩЗХЪФЫВАПРОЛДЖЭЯЧСМИТЬБЮ,Ё";
+  const toEn=(s.match(/[а-яё]/gi)||[]).length>(s.match(/[a-z]/gi)||[]).length;
+  const from=toEn?ru:en,to=toEn?en:ru;
+  return [...s].map(c=>{const i=from.indexOf(c);return i<0?c:to[i];}).join('');
+}
 function renderTextTools(){
   $('#textTools').innerHTML=TEXT_TOOLS.map(([id,n])=>`<button class="btn" data-tt="${id}">${n}</button>`).join('');
   renderTextStats();
@@ -3049,12 +3089,42 @@ $('#textUndo').onclick=()=>{if(S.textHistory.length){$('#textInput').value=S.tex
 $('#textCopy').onclick=()=>{API?API.clipWrite($('#textInput').value):navigator.clipboard.writeText($('#textInput').value);toast('Скопировано');};
 $('#textPaste').onclick=async()=>{const t=API?await API.clipRead():await navigator.clipboard.readText();$('#textInput').value=t;renderTextStats();};
 $('#textAI').onclick=()=>{expand('chat');$('#aiInput').value='Улучши текст, сохрани смысл:\n\n'+$('#textInput').value;};
+/* MyMemory принимает не больше 500 байт за запрос: делим строку по предложениям, длинные предложения по словам */
+function trChunks(line,max=450){
+  const enc=new TextEncoder(),size=s=>enc.encode(s).length,out=[];let cur='';
+  for(const part of line.match(/[^.!?…]*[.!?…]+\s*|[^.!?…]+$/g)||[]){
+    for(let p of size(part)<=max?[part]:part.match(/\s*\S+\s*/g)||[]){
+      if(cur&&size(cur+p)>max){out.push(cur);cur='';}
+      while(size(p)>max){let n=p.length;while(size(p.slice(0,n))>max)n--;out.push(p.slice(0,n));p=p.slice(n);}
+      cur+=p;
+    }
+  }
+  if(cur)out.push(cur);
+  return out.map(x=>x.trim()).filter(Boolean);
+}
+let trBusy=false;
 $('#textTranslate').onclick=async()=>{
-  const t=$('#textInput').value.trim();if(!t)return;
-  const ru=/[а-яё]/i.test(t),lang=ru?'ru|en':'en|ru';
-  toast('Перевожу…');
-  try{const r=await fetch(`https://api.mymemory.translated.net/get?q=${encodeURIComponent(t.slice(0,500))}&langpair=${lang}`);const j=await r.json();$('#textInput').value=j.responseData.translatedText;renderTextStats();toast('Переведено');}
-  catch(e){toast('Перевод недоступен');}
+  const box=$('#textInput'),old=box.value;if(!old.trim()||trBusy)return;
+  if(old.length>5000)return toast('Слишком длинный текст: не больше 5000 символов за раз');
+  const lang=/[а-яё]/i.test(old)?'ru|en':'en|ru';
+  trBusy=true;toast('Перевожу…');
+  try{
+    const out=[];
+    for(const line of old.split('\n')){
+      const res=[];
+      for(const c of trChunks(line)){
+        const r=await fetch(`https://api.mymemory.translated.net/get?q=${encodeURIComponent(c)}&langpair=${lang}`);
+        const j=await r.json();
+        /* при исчерпании лимита сервис кладёт текст предупреждения вместо перевода */
+        if(!r.ok||+j.responseStatus!==200)throw new Error(+j.responseStatus===429?'исчерпан дневной лимит':'сервис ответил ошибкой');
+        res.push(j.responseData.translatedText);
+      }
+      out.push(line.match(/^\s*/)[0]+res.join(' '));
+    }
+    if(box.value!==old)return toast('Текст изменился, перевод не вставлен');
+    S.textHistory.push(old);box.value=out.join('\n');renderTextStats();toast('Переведено');
+  }catch(e){toast('Перевод недоступен: '+e.message);}
+  finally{trBusy=false;}
 };
 
 /* ---------- AI: Claude + Qwen OpenAI-compatible ---------- */
@@ -3063,10 +3133,7 @@ $('#aiQuick').innerHTML=QUICK.map(q=>`<button data-q="${esc(q)}">${esc(q)}</butt
 $('#aiQuick').onclick=e=>{const b=e.target.closest('[data-q]');if(b){$('#aiInput').value=b.dataset.q;$('#aiInput').focus();}};
 
 function aiLabel(model){
-  if(model==='qwen/qwen3.8-27b')return 'Qwen 3.8 27B';
-  if(model==='claude-opus-4-5')return 'Claude Opus 4.5';
-  if(model==='claude-haiku-4-5')return 'Claude Haiku 4.5';
-  return 'Claude Sonnet 4.5';
+  return {'qwen/qwen3.8-27b':'Qwen 3.8 27B','claude-sonnet-5-6':'Claude Sonnet 5.6','claude-opus-5-6':'Claude Opus 5.6','claude-haiku-4-5':'Claude Haiku 4.5'}[model]||'Claude';
 }
 function renderChat(){
   const model=$('#aiModel')?.value||'qwen/qwen3.8-27b';
@@ -3135,9 +3202,12 @@ async function sendAI(){
         reply.text=r.j.choices?.[0]?.message?.content||'(пустой ответ)';
       } else {
         const r=await aiPost('https://api.anthropic.com/v1/messages',{'x-api-key':S.anthropicKey,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'},
-          {model,max_tokens:2048,temperature:.7,messages});
+          /-5-6$/.test(model)
+            ?{model,max_tokens:8000,output_config:{effort:'low'},messages}   /* у 5.6 размышления всегда включены и входят в лимит */
+            :{model,max_tokens:2048,messages});
         if(!r.ok)throw new Error(aiErr(r,'Claude'));
-        reply.text=r.j.content?.map(x=>x.text||'').join('')||'(пустой ответ)';
+        reply.text=r.j.content?.map(x=>x.text||'').join('')
+          ||(r.j.stop_reason==='max_tokens'?'Ответ не уместился в лимит, спроси короче.':r.j.stop_reason==='refusal'?'Модель отказалась отвечать на этот запрос.':'(пустой ответ)');
       }
     }
     Sound.play('recv');charState('happy');setTimeout(()=>charState(''),1200);
@@ -3168,8 +3238,10 @@ $('#tgConnect').onclick=async()=>{
   catch(e){toast('Telegram: '+e.message);}
 };
 function startTG(){if(S.tg.polling)return;S.tg.polling=true;pollTG();}
+let tgTimer=null,tgBusy=false;   /* один цикл опроса: «Обновить» не должно заводить ещё один */
 async function pollTG(){
-  if(!S.tg.polling)return;
+  if(!S.tg.polling||tgBusy)return;
+  clearTimeout(tgTimer);tgBusy=true;
   try{
     const updates=await tg('getUpdates',{offset:S.tg.offset,timeout:20});
     updates.forEach(u=>{S.tg.offset=u.update_id+1;const m=u.message;if(!m?.text)return;const id=String(m.chat.id);
@@ -3180,7 +3252,7 @@ async function pollTG(){
     });
     renderTG();
   }catch(e){}
-  setTimeout(pollTG,1200);
+  tgBusy=false;tgTimer=setTimeout(pollTG,1200);
 }
 function renderTG(){
   const ids=Object.keys(S.tg.chats);
@@ -3189,7 +3261,7 @@ function renderTG(){
   $('#tgMsgs').innerHTML=c?c.msgs.map(m=>`<div class="msg ${m.out?'me':'ai'}"><span class="who">${m.out?'Ты':esc(c.title)}</span>${esc(m.text)}</div>`).join(''):'<div class="empty"><span class="em">✈️</span>Подключи бота в настройках</div>';
 }
 $('#tgChat').onchange=e=>{S.tg.active=e.target.value;renderTG();};
-$('#tgRefresh').onclick=()=>pollTG();
+$('#tgRefresh').onclick=()=>{if(!S.tg.polling&&S.tg.token)startTG();else pollTG();renderTG();};
 $('#tgSend').onclick=async()=>{
   const v=$('#tgInput').value.trim();if(!v||!S.tg.active)return;
   try{await tg('sendMessage',{chat_id:S.tg.active,text:v});S.tg.chats[S.tg.active].msgs.push({id:uid(),text:v,out:true,at:Date.now()});$('#tgInput').value='';renderTG();Sound.play('send');}
@@ -3202,7 +3274,7 @@ function renderNotes(){
   $('#noteTabs').innerHTML=S.notes.map(x=>`<button class="note-tab ${x.id===S.noteId?'on':''}" data-note="${x.id}">${esc(x.title||'Без названия')}</button>`).join('');
   if(n){S.noteId=n.id;$('#noteTitle').value=n.title;$('#noteBody').value=n.body;}
   else{$('#noteTitle').value='';$('#noteBody').value='';}
-  $('#remList').innerHTML=S.reminders.map(r=>`<div class="row" style="padding:5px 0"><span style="flex:1;font-size:12px">${esc(r.text)}</span><button class="btn sm red" data-remdel="${r.id}">✕</button></div>`).join('');
+  renderReminders();
   renderTimer();
 }
 $('#noteTabs').onclick=e=>{const b=e.target.closest('[data-note]');if(b){S.noteId=b.dataset.note;renderNotes();}};
@@ -3230,7 +3302,7 @@ document.addEventListener('visibilitychange',()=>{if(document.visibilityState===
 $('#noteSave').onclick=()=>{const n=S.notes.find(x=>x.id===S.noteId);if(n){n.title=$('#noteTitle').value;n.body=$('#noteBody').value;n.at=Date.now();S.notesAt=n.at;renderNotes();save();nbFlush();toast('Сохранено');}};
 $('#noteAdd').onclick=()=>{const n={id:uid(),title:'Новая заметка',body:'',at:Date.now()};S.notes.unshift(n);S.noteId=n.id;S.notesAt=Date.now();renderNotes();save();};
 $('#noteDelete').onclick=()=>{const i=S.notes.findIndex(x=>x.id===S.noteId);if(i<0)return;const [n]=S.notes.splice(i,1);S.noteId=S.notes[0]?.id||null;S.notesAt=Date.now();renderNotes();save();toast('Удалено',{label:'Вернуть',fn:()=>{S.notes.splice(i,0,n);S.noteId=n.id;S.notesAt=Date.now();renderNotes();save();}});};
-$('#remAdd').onclick=()=>{const t=$('#remText').value.trim();if(!t)return;S.reminders.push({id:uid(),text:t,at:Date.now()+3600000});$('#remText').value='';S.notesAt=Date.now();renderNotes();save();};
+$('#remAdd').onclick=()=>{const t=$('#remText').value.trim();if(!t)return;const p=parseReminder(t);S.reminders.push({id:uid(),text:t,at:p.at,daily:p.daily});$('#remText').value='';S.notesAt=Date.now();renderReminders();save();toast((p.found?'Напомню ':'Время не понял, напомню ')+remWhen(p.at));};
 $('#remList').onclick=e=>{const b=e.target.closest('[data-remdel]');if(b){S.reminders=S.reminders.filter(r=>r.id!==b.dataset.remdel);S.notesAt=Date.now();renderNotes();save();}};
 /* при запуске сверяем localStorage с файловой копией: берём более свежую */
 async function notesHydrate(){
@@ -3241,6 +3313,66 @@ async function notesHydrate(){
     S.notes=d.notes;if(Array.isArray(d.reminders))S.reminders=d.reminders;S.notesAt=+d.at;
     S.noteId=S.notes[0]?.id||null;renderNotes();save();
   }else nbFlush();
+}
+function renderReminders(){
+  $('#remList').innerHTML=S.reminders.map(r=>`<div class="row" style="padding:5px 0"><span style="flex:1;font-size:12px;${r.done?'opacity:.5':''}">${esc(r.text)}<br><small style="opacity:.6">${r.done?'✓ было ':r.daily?'каждый день, дальше ':''}${remWhen(r.at)}</small></span><button class="btn sm red" data-remdel="${r.id}">✕</button></div>`).join('');
+}
+function remWhen(at){
+  const d=new Date(at),days=Math.round((new Date(d).setHours(0,0,0,0)-new Date().setHours(0,0,0,0))/86400000);
+  const day=days===0?'сегодня':days===1?'завтра':days===-1?'вчера':d.toLocaleDateString('ru-RU',{day:'numeric',month:'long'});
+  return day+' в '+d.toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'});
+}
+/* «через 20 минут», «завтра в 9», «в пятницу в 7 вечера», «каждый день в 10:30»; если времени нет, то через час */
+function parseReminder(text,now=new Date()){
+  const t=' '+String(text).toLowerCase().replace(/ё/g,'е')+' ';
+  const L='(?<![а-яa-z0-9])',R='(?![а-яa-z0-9])',has=p=>new RegExp(L+'(?:'+p+')'+R).test(t);
+  const daily=has('каждый день|ежедневно');
+  let inDays=null;
+  const rel=t.match(new RegExp(L+'через\\s+([^,.!?]*)'));
+  if(rel){
+    let s=rel[1],ms=0,m;
+    if(/^полчаса/.test(s))ms=1800000;
+    else if(/^полтора часа/.test(s))ms=5400000;
+    else{
+      const unit=u=>/^сек/.test(u)?1000:/^мин/.test(u)?60000:/^(ч|час)/.test(u)?3600000:/^нед/.test(u)?604800000:86400000;
+      const rx=/^\s*(?:и\s+)?(\d+)?\s*(секунд[уы]?|сек|минут[уы]?|мин|часов|часа|час|ч|дней|дня|день|недел[юиь])(?![а-я])/;
+      while((m=s.match(rx))){ms+=(+m[1]||1)*unit(m[2]);s=s.slice(m[0].length);}
+    }
+    if(ms){
+      /* «через 2 дня в 10»: дни отсчитываем здесь, а время берём из «в 10» ниже */
+      if(ms%86400000||!/(?<![а-я])в\s+\d|\d:\d\d/.test(t))return {at:now.getTime()+ms,daily:false,found:true};
+      inDays=ms/86400000;
+    }
+  }
+  const tm=t.match(new RegExp(L+'в\\s+(\\d{1,2})(?:[:.](\\d{2}))?(?:\\s*(?:часов|часа|час|ч))?(?:\\s+(утра|дня|вечера|ночи))?'+R))
+    ||t.match(/(?<![\d:.])(\d{1,2}):(\d{2})(?![\d:])/);
+  let h=null,min=0;
+  if(tm&&+tm[1]<24&&+(tm[2]||0)<60){
+    h=+tm[1];min=+(tm[2]||0);
+    if((tm[3]==='вечера'||tm[3]==='дня')&&h<12)h+=12;
+    if((tm[3]==='ночи'||tm[3]==='утра')&&h===12)h=0;
+  }else if(has('утром'))h=9;else if(has('днем'))h=14;else if(has('вечером'))h=19;
+  let add=inDays!==null?inDays:has('послезавтра')?2:has('завтра')?1:null;
+  const wd=['воскресенье','понедельник','вторник','среду','четверг','пятницу','субботу'].findIndex(d=>has('в '+d+'|во '+d));
+  if(add===null&&wd>=0)add=(wd-now.getDay()+7)%7;
+  if(h===null&&add===null)return {at:now.getTime()+3600000,daily,found:false};
+  const d=new Date(now);d.setDate(d.getDate()+(add||0));d.setHours(h===null?9:h,min,0,0);
+  if(d<=now&&inDays===null){
+    if(wd>=0)d.setDate(d.getDate()+7);
+    else if(has('сегодня')&&h<12&&d.getTime()+43200000>now.getTime())d.setHours(d.getHours()+12);
+    else d.setDate(d.getDate()+1);
+  }
+  return {at:d.getTime(),daily,found:true};
+}
+function checkReminders(){
+  let changed=false;
+  S.reminders.forEach(r=>{
+    if(r.done||Date.now()<=r.at)return;
+    showAlert('🔔','Напоминание',r.text);changed=true;
+    if(r.daily){const d=new Date(r.at);do{d.setDate(d.getDate()+1);}while(d<=new Date());r.at=d.getTime();}
+    else r.done=true;
+  });
+  if(changed){S.notesAt=Date.now();renderReminders();save();}
 }
 function renderTimer(){
   const p=S.timer.total?S.timer.left/S.timer.total:0,C=2*Math.PI*46;
@@ -3526,6 +3658,7 @@ var HK_LABELS=[['toggle','Показать / скрыть остров'],['expan
 var HK_DEF={toggle:'CommandOrControl+Alt+I',expand:'',palette:'Alt+Space',shot:'CommandOrControl+Alt+S',play:'',next:'',prev:'',mute:''};
 var HK={rec:null,bad:{}};
 S.hotkeys=Object.assign({},HK_DEF,S.hotkeys||{});
+for(const k in S.hotkeys)S.hotkeys[k]=String(S.hotkeys[k]||'').replace(/(^|\+)Return$/,'$1Enter');   /* бинды с Enter, записанные раньше */
 function hkShow(a){return a?a.replace('CommandOrControl','Ctrl').replace('Mouse3','Колесо (СКМ)').replace('Mouse4','Мышь 4 (боковая)').replace('Mouse5','Мышь 5 (боковая)').replace(/\+/g,' + '):'не задано';}
 function renderHK(){
   const l=$('#hkList');if(!l)return;
@@ -3540,7 +3673,7 @@ function hkKey(e){
   if(/^Key[A-Z]$/.test(c))return c[3];
   if(/^Digit\d$/.test(c))return c[5];
   if(/^F\d{1,2}$/.test(c))return c;
-  const m={Space:'Space',ArrowUp:'Up',ArrowDown:'Down',ArrowLeft:'Left',ArrowRight:'Right',Enter:'Return',Tab:'Tab',Minus:'-',Equal:'=',Comma:',',Period:'.',Slash:'/',Backquote:'`',BracketLeft:'[',BracketRight:']',Semicolon:';',Home:'Home',End:'End',PageUp:'PageUp',PageDown:'PageDown',Insert:'Insert'};
+  const m={Space:'Space',ArrowUp:'Up',ArrowDown:'Down',ArrowLeft:'Left',ArrowRight:'Right',Enter:'Enter',Tab:'Tab',Minus:'-',Equal:'=',Comma:',',Period:'.',Slash:'/',Backquote:'`',BracketLeft:'[',BracketRight:']',Semicolon:';',Home:'Home',End:'End',PageUp:'PageUp',PageDown:'PageDown',Insert:'Insert'};
   return m[c]||'';
 }
 document.addEventListener('keydown',e=>{
@@ -3634,9 +3767,18 @@ $('#ctrlMinAll').onclick=async()=>{
   if(!API||!API.minimizeAll){toast('Доступно только в приложении');return;}
   const ok=await API.minimizeAll();Sound.play('send');if(!ok)toast('Не удалось свернуть окна');
 };
-$('#swPin').onclick=()=>{S.pinned=!S.pinned;renderSettings();save();};
+$('#swPin').onclick=()=>{S.pinned=!S.pinned;$('#btnPin').classList.toggle('on',S.pinned);renderSettings();save();};
 $('#swAutostart').onclick=async()=>{if(!API)return;const v=await API.autostartGet();await API.autostartSet(!v);$('#swAutostart').classList.toggle('on',!v);};
-$('#wipe').onclick=()=>{if(confirm('Стереть все данные острова?')){localStorage.removeItem(LS);location.reload();}};
+$('#wipe').onclick=async()=>{
+  if(!confirm('Стереть все данные острова? Обход блокировок и VPN будут выключены.'))return;
+  wiping=true;clearTimeout(nbTimer);clearTimeout(noteTimer);
+  if(API){
+    for(const f of [API.bpStop,API.tgStop,API.vpnDisconnect,API.soundClear,API.stateWipe]){try{if(f)await f();}catch(e){}}
+  }
+  try{await imgStore.clear();}catch(e){}
+  try{localStorage.clear();}catch(e){}
+  location.reload();
+};
 $('#hideApp').onclick=()=>API?API.hide():collapse();
 $('#quitApp').onclick=async()=>{if(!API)return toast('Выход — в приложении');try{await flushAll();}catch(e){}API.quit();};
 
@@ -3780,8 +3922,8 @@ let jsQRp=null;
 function loadJsQR(){
   if(window.jsQR)return Promise.resolve();
   return jsQRp||(jsQRp=new Promise((res,rej)=>{
-    const sc=document.createElement('script');sc.src='https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js';
-    sc.onload=res;sc.onerror=()=>{jsQRp=null;rej(new Error('нет интернета для загрузки декодера QR'));};
+    const sc=document.createElement('script');sc.src='vendor/jsQR.js';
+    sc.onload=res;sc.onerror=()=>{jsQRp=null;rej(new Error('не загрузился декодер QR'));};
     document.head.appendChild(sc);
   }));
 }
@@ -3926,7 +4068,7 @@ function schedLoop(){
 function loop(t){
   schedLoop();
   const dt=Math.min(2,(t-last)/1000);last=t;acc+=dt;
-  if(acc>=1){acc=0;tickTimer(1);S.reminders.forEach(r=>{if(Date.now()>r.at){showAlert('🔔','Напоминание',r.text);r.at=Date.now()+86400000;}});}
+  if(acc>=1){acc=0;tickTimer(1);checkReminders();}
   if(t-lastKeep>2000){lastKeep=t;keepAudioAlive();}
   const on=vizOn();
   if(on?t-lastDraw<15:t-lastDraw<900)return;   /* до 60+ кадров в секунду */
@@ -3952,7 +4094,7 @@ function bpParseBat(text,dir){
   const line=t.split(/\r?\n/).find(l=>/winws\.exe/i.test(l)&&/--wf-|--filter/i.test(l));
   if(!line)return null;
   let rest=line.slice(line.search(/winws\.exe/i)+9).replace(/^"/,'');
-  rest=rest.replace(/%BIN%/gi,bin).replace(/%LISTS%/gi,lists).replace(/%GameFilter(TCP|UDP)?%/gi,'12');
+  rest=rest.replace(/\^!/g,'!').replace(/%BIN%/gi,bin).replace(/%LISTS%/gi,lists).replace(/%GameFilter(TCP|UDP)?%/gi,'12');
   if(/%[A-Za-z~]/.test(rest))return null;
   const out=[];let cur='',q=false,has=false;
   for(const ch of rest){
@@ -4072,23 +4214,32 @@ async function appUpdRun(){
   if(!T||!T.updater)return toast('Работает только в приложении');
   if(APPUPD.busy)return;APPUPD.busy=true;btn.disabled=true;
   const say=t=>{info.textContent=t;};
+  let stopped=false;
   try{
     say('Проверяю обновления на GitHub…');
     const upd=await T.updater.check();
     if(!upd){say('Установлена последняя версия: '+(APPUPD.ver||''));toast('Уже последняя версия');return;}
     say('Найдена версия '+upd.version+'. Скачиваю…');
     let total=0,got=0;
-    /* перед установкой гасим zapret, Telegram-прокси и VPN: установщик не должен упереться в занятые файлы */
-    for(const c of ['bp_stop','tg_stop','xray_stop']){try{await T.core.invoke(c);}catch(e){}}
-    await upd.downloadAndInstall(ev=>{
+    await upd.download(ev=>{
       if(ev.event==='Started'){total=ev.data.contentLength||0;}
       else if(ev.event==='Progress'){got+=ev.data.chunkLength||0;say('Скачиваю '+upd.version+(total?': '+Math.round(got*100/total)+'%':'…'));}
-      else if(ev.event==='Finished'){say('Устанавливаю…');}
     });
+    /* всё скачано: только теперь гасим обход, прокси и VPN, чтобы установщик не упёрся в занятые файлы */
+    say('Устанавливаю…');
+    try{await flushAll();}catch(e){}
+    for(const [c,a] of [['bp_stop',{unload:true}],['tg_stop'],['xray_stop']]){try{await T.core.invoke(c,a);}catch(e){}}
+    stopped=true;
+    await upd.install();
     say('Готово, перезапускаю…');
     if(T.process&&T.process.relaunch)await T.process.relaunch();
   }catch(e){
     say('Ошибка обновления: '+String((e&&e.message)||e));
+    if(stopped){   /* установка не удалась: возвращаем то, что выключили */
+      if(S.bp.on)bpGuard(async()=>{await bpStartNow();});
+      if(S.bp.tgOn){try{await tgStartNow();}catch(_){}}
+      if(SRV.on){SRV.on=false;toast('VPN отключён, подключи заново');}
+    }
     toast('Не удалось обновить: '+String((e&&e.message)||e));
   }finally{APPUPD.busy=false;btn.disabled=false;}
 }
@@ -4139,7 +4290,9 @@ async function bpBoot(){
 renderBp();
 
 /* ---------- старт ---------- */
-applyCfg();renderAll();setMusicSource(S.musicSource||'system');fetchWeather();requestAnimationFrame(loop);
+clipsHydrate();
+applyCfg();renderAll();(['yandex','soundcloud'].includes(S.musicSource)?markSource:setMusicSource)(S.musicSource||'system');   /* страницу музыки не грузим, пока не открыли вкладку */
+fetchWeather();requestAnimationFrame(loop);
 if(API){
   API.sys().then(s=>{if(!s)return;S.sys=s;renderHome();}).catch(()=>{});
   API.onSys(s=>{S.sys=s;if(S.expanded&&S.tab==='home')renderHome();});

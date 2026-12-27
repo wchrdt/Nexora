@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use std::fs::File;
 use std::io::{Read, Write};
 use std::net::{TcpStream, ToSocketAddrs};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{mpsc, Mutex};
@@ -129,16 +129,62 @@ fn run_with_timeout(mut cmd: Command, stdin_data: Option<String>, timeout: Durat
     }
 }
 
-fn script_path(name: &str) -> Option<PathBuf> {
-    let text = SCRIPTS.iter().find(|(n, _)| *n == name)?.1;
-    let _g = PS_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let p = std::env::temp_dir().join(format!("island-{}.ps1", name));
-    let want = format!("\u{feff}{}", text);
-    let same = std::fs::read_to_string(&p).map(|c| c == want).unwrap_or(false);
-    if !same {
-        std::fs::write(&p, want.as_bytes()).ok()?;
+/* Скрипты лежат в %TEMP%, куда может писать любая программа пользователя, а запускаются с правами администратора.
+   Поэтому файл открывается так, что другие не могут его переписать, удалить или подменить, и держится открытым,
+   пока PowerShell работает. Содержимое сверяется уже через этот открытый дескриптор. */
+pub struct Script {
+    pub path: PathBuf,
+    _lock: File,
+}
+
+fn open_if_same(p: &Path, want: &[u8]) -> Option<File> {
+    let mut o = std::fs::OpenOptions::new();
+    o.read(true);
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        o.share_mode(0x1 /* FILE_SHARE_READ */).custom_flags(0x0020_0000 /* FILE_FLAG_OPEN_REPARSE_POINT */);
     }
-    Some(p)
+    let mut f = o.open(p).ok()?;
+    if !f.metadata().ok()?.is_file() {
+        return None;
+    }
+    let mut got = Vec::new();
+    f.read_to_end(&mut got).ok()?;
+    if got != want {
+        return None;
+    }
+    /* путь не должен идти через ссылку, которую можно перенаправить (переменную TEMP меняет сам пользователь) */
+    if std::fs::canonicalize(p).map(|real| real != p).unwrap_or(false) {
+        return None;
+    }
+    Some(f)
+}
+
+/* canonicalize даёт вид \\?\C:\..., а PowerShell -File такой путь не понимает */
+fn plain_path(p: &Path) -> PathBuf {
+    let s = p.to_string_lossy();
+    if let Some(unc) = s.strip_prefix(r"\\?\UNC\") {
+        return PathBuf::from(format!(r"\\{}", unc));
+    }
+    s.strip_prefix(r"\\?\").map(PathBuf::from).unwrap_or_else(|| p.to_path_buf())
+}
+
+pub fn locked_script(name: &str, text: &str) -> Option<Script> {
+    let _g = PS_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let tmp = std::env::temp_dir();
+    let p = std::fs::canonicalize(&tmp).unwrap_or(tmp).join(format!("island-{}.ps1", name));
+    let want = format!("\u{feff}{}", text).into_bytes();
+    for _ in 0..3 {
+        if let Some(lock) = open_if_same(&p, &want) {
+            return Some(Script { path: plain_path(&p), _lock: lock });
+        }
+        let _ = std::fs::remove_file(&p);
+        if let Ok(mut f) = std::fs::OpenOptions::new().write(true).create_new(true).open(&p) {
+            let _ = f.write_all(&want);
+        }
+    }
+    None
 }
 
 fn ps_run_blocking(
@@ -149,12 +195,12 @@ fn ps_run_blocking(
     timeout_ms: u64,
     dialog: bool,
 ) -> Out {
-    let Some(path) = script_path(name) else {
+    let Some(script) = SCRIPTS.iter().find(|(n, _)| *n == name).and_then(|(n, text)| locked_script(n, text)) else {
         return Out { ok: false, out: String::new(), err: format!("нет скрипта {}", name), timed_out: false };
     };
     let mut cmd = Command::new("powershell.exe");
     cmd.args(["-NoProfile", "-NonInteractive", "-STA", "-ExecutionPolicy", "Bypass", "-File"]);
-    cmd.arg(&path);
+    cmd.arg(&script.path);
     for (k, v) in env {
         cmd.env(k, v);
     }
@@ -798,6 +844,15 @@ pub fn shutdown() {
     tg_kill();
 }
 
+/* драйвер WinDivert держит свой .sys открытым: перед заменой или удалением файлов приложения его надо выгрузить */
+pub fn zapret_unload() {
+    zapret_kill();
+    let mut c = Command::new("sc.exe");
+    c.args(["stop", "WinDivert"]);
+    quiet(&mut c);
+    let _ = c.output();
+}
+
 /* ---------- обход блокировок: zapret (winws.exe) и Telegram-прокси ---------- */
 fn tail_file(path: PathBuf, max: usize) -> String {
     let t = std::fs::read(path).map(|b| String::from_utf8_lossy(&b).to_string()).unwrap_or_default();
@@ -984,9 +1039,13 @@ pub async fn bp_start(args: Vec<String>) -> Result<Value, String> {
 }
 
 #[tauri::command]
-pub async fn bp_stop() -> Result<Value, String> {
+pub async fn bp_stop(unload: Option<bool>) -> Result<Value, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        zapret_kill();
+        if unload.unwrap_or(false) {
+            zapret_unload();
+        } else {
+            zapret_kill();
+        }
         json!({ "ok": true })
     })
     .await

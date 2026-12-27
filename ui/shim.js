@@ -55,9 +55,9 @@
 
   /* ---------- обложка трека из интернета ---------- */
   const coverWeb = new Map();
-  const flat = s => String(s || '').toLowerCase().replace(/ё/g, 'е').replace(/[^a-z0-9а-я]+/g, '');
+  const flat = s => String(s || '').toLowerCase().replace(/ё/g, 'е').replace(/[^\p{L}\p{N}]+/gu, '');
   const cleanTitle = s => String(s || '').replace(/\s*[\(\[][^\)\]]*[\)\]]/g, '').replace(/\s+-\s+.*$/, '').trim();
-  const artistList = s => String(s || '').split(/\s*(?:,|&|;|\/|\bfeat\.?\b|\bft\.?\b|\bx\b|\bи\b|\bat\b)\s*/i).map(x => x.trim()).filter(Boolean);
+  const artistList = s => String(s || '').split(/\s*(?:,|&|;|\/|\bfeat\.?\b|\bft\.?\b|\bx\b|(?<=\s)и(?=\s)|\bat\b)\s*/i).map(x => x.trim()).filter(Boolean);
   function score(c, title, artists, dur) {
     const t1 = flat(cleanTitle(title)), t2 = flat(cleanTitle(c.title));
     if (!t1 || !t2) return 0;
@@ -151,7 +151,7 @@ return out.length?JSON.stringify(out):'';
 if(document.readyState==='loading')return '';
 if(!window.__t1)window.__t1=Date.now();
 const bad=/(cookie|реклам|подписк|комментар|copyright|©|все права|войти|регистрац|скачать|слушать онлайн|поделит|читайте также|похожие|перевод|аккорды|караоке)/i;
-const code=/[{}]|<\/?[a-z!]|-->|=>|\b(function|var|const|let|document|window|createElement|getElementsByTagName|undefined|async|return)\b|\w\.\w+\(|^\s*(\/\/|\/\*)|https?:\/\/|\w\s*=\s*['"\d(]/i;
+const code=/[{}]|<\/?[a-z!]|-->|=>|\bfunction\s*[\w$]*\s*\(|\b(var|let|const)\s+[\w$]+\s*=|\b(document|window)\.[a-z]+\s*[=(.;\[]|\b(createElement|getElementsByTagName|addEventListener|querySelector)\b|\breturn\s+(true|false|null|this)\s*[;})]|^\s*return\b.*;\s*$|\w\.\w+\(|^\s*(\/\/|\/\*)|https?:\/\/|\w\s*=\s*['"\d(]/i;
 const txt=e=>{try{const c=e.cloneNode(true);c.querySelectorAll('script,style,noscript,iframe,ins,template,svg,button,select').forEach(x=>x.remove());const d=document.createElement('div');d.style.cssText='position:absolute;left:-99999px;top:0;white-space:pre-wrap';d.appendChild(c);document.body.appendChild(d);const t=d.innerText||'';d.remove();return t;}catch(_){return e.innerText||'';}};
 const els=[...document.querySelectorAll('div,p,pre,article,section,td,span')];
 let best=null,bl=0;
@@ -177,7 +177,7 @@ const h1=(document.querySelector('h1')||{}).innerText||'';
 return JSON.stringify({url:location.href,title:document.title,h1:h1.slice(0,200),lines:lines.slice(0,200)});
 }catch(e){return '';}})()`;
   /* страховка: любой найденный «текст» проходит проверку - код/вёрстка/реклама вместо песни отбрасываются */
-  const CODE_RX = /[{}]|<\/?[a-z!]|-->|=>|\b(function|var|const|let|document|window|createElement|getElementsByTagName|undefined|async|return)\b|\w\.\w+\(|^\s*(\/\/|\/\*)|https?:\/\/|\w\s*=\s*['"\d(]/i;
+  const CODE_RX = /[{}]|<\/?[a-z!]|-->|=>|\bfunction\s*[\w$]*\s*\(|\b(var|let|const)\s+[\w$]+\s*=|\b(document|window)\.[a-z]+\s*[=(.;\[]|\b(createElement|getElementsByTagName|addEventListener|querySelector)\b|\breturn\s+(true|false|null|this)\s*[;})]|^\s*return\b.*;\s*$|\w\.\w+\(|^\s*(\/\/|\/\*)|https?:\/\/|\w\s*=\s*['"\d(]/i;
   function goodLyrics(lines) {
     const a = (lines || []).map(x => String(x || '').trim()).filter(Boolean);
     const ok = a.filter(x => !CODE_RX.test(x));
@@ -330,22 +330,26 @@ return t;
   }
   async function geniusFindSong(artist, title) {
     const a1 = artistList(artist)[0] || artist, t1 = cleanTitle(title) || title;
-    const query = (loose(a1) + ' ' + loose(t1)).trim();
-    const sr = await geniusJson('https://genius.com/api/search/multi?per_page=5&q=' + encodeURIComponent(query));
-    const hits = [];
-    for (const sec of (sr.response && sr.response.sections) || []) for (const h of sec.hits || []) if (h.type === 'song' && h.result) hits.push(h.result);
-    const nt = loose(t1), na = loose(artist);
-    const toks = na.split(' ').filter(x => x.length > 1);
-    let best = null, bs = 0;
-    for (const r of hits) {
-      const rt = loose(r.title);
-      const ra = loose((r.primary_artist && r.primary_artist.name) || '') + ' ' + loose(r.artist_names || '');
-      let sc = 0;
-      if (rt === nt) sc += 3; else if (rt && nt && (rt.includes(nt) || nt.includes(rt))) sc += 2;
-      if (toks.some(x => ra.includes(x))) sc += 2;
-      if (sc > bs) { bs = sc; best = r; }
+    /* loose() склеивает слова: он годится для сравнения, но не для запроса */
+    const q = normTxt(a1 + ' ' + t1);
+    const nt = loose(t1), toks = artistList(artist).map(loose).filter(x => x.length > 1);
+    for (const query of new Set([q, translit(q)])) {
+      if (!query) continue;
+      const sr = await geniusJson('https://genius.com/api/search/multi?per_page=5&q=' + encodeURIComponent(query));
+      let best = null, bs = 0;
+      for (const sec of (sr.response && sr.response.sections) || []) for (const h of sec.hits || []) {
+        const r = h.result;
+        if (h.type !== 'song' || !r) continue;
+        const rt = loose(r.title);
+        const ra = loose((r.primary_artist && r.primary_artist.name) || '') + ' ' + loose(r.artist_names || '');
+        let sc = 0;
+        if (rt === nt) sc += 3; else if (rt && nt && (rt.includes(nt) || nt.includes(rt))) sc += 2;
+        if (toks.some(x => ra.includes(x))) sc += 2;
+        if (sc > bs) { bs = sc; best = r; }
+      }
+      if (best && bs >= 4) return best;
     }
-    return (!best || bs < 4) ? null : best;
+    return null;
   }
   async function geniusApiProducers(artist, title) {
     const best = await geniusFindSong(artist, title);
@@ -740,7 +744,7 @@ return (Date.now()-window.__t0>9000)?JSON.stringify({d:''}):'';
     bpInfo: () => inv('bp_info'),
     bpRead: name => inv('bp_read', { name: String(name) }),
     bpStart: args => inv('bp_start', { args: args || [] }),
-    bpStop: () => inv('bp_stop'),
+    bpStop: unload => inv('bp_stop', { unload: !!unload }),
     bpState: () => inv('bp_state'),
     bpUpdate: async (comp, force, check) => {
       const env = { ISL_COMP: String(comp), ISL_FORCE: force ? '1' : '0', ISL_CHECK: check ? '1' : '0' };
@@ -859,6 +863,7 @@ return (Date.now()-window.__t0>9000)?JSON.stringify({d:''}):'';
 
     quit: () => { inv('quit'); },
     /* резервная копия заметок в файл (переживает принудительное закрытие и выключение ПК) */
+    stateWipe: () => inv('state_wipe'),
     stateSave: json => inv('state_save', { json: String(json || '') }),
     stateLoad: async () => { const r = await inv('state_load'); return typeof r === 'string' ? r : ''; },
     /* удаление приложения штатным деинсталлятором */

@@ -66,14 +66,11 @@ impl PsWorker {
                 return None;
             }
         }
-        let path = std::env::temp_dir().join(format!("island-{}.ps1", self.name));
-        let mut data: Vec<u8> = vec![0xEF, 0xBB, 0xBF];
-        data.extend_from_slice(self.script.as_bytes());
-        std::fs::write(&path, &data).ok()?;
+        let script = extras::locked_script(self.name, self.script)?; /* держим до сигнала ready */
 
         let mut cmd = Command::new("powershell.exe");
         cmd.args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File"])
-            .arg(&path)
+            .arg(&script.path)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null());
@@ -528,7 +525,7 @@ fn minimize_all(app: AppHandle) -> bool {
     }
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn theme_windows(light: bool) -> bool {
     let v = if light { "1" } else { "0" };
     let mut ok = true;
@@ -561,7 +558,7 @@ fn autostart_old_key(remove: bool) -> bool {
     cmd.output().map(|o| o.status.success()).unwrap_or(false)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn autostart_get() -> bool {
     let mut cmd = Command::new("schtasks");
     cmd.args(["/Query", "/TN", "Nexora"]);
@@ -569,7 +566,7 @@ fn autostart_get() -> bool {
     cmd.output().map(|o| o.status.success()).unwrap_or(false) || autostart_old_key(false)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn autostart_set(v: bool) -> bool {
     if v {
         let exe = std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_default().replace('\'', "''");
@@ -647,6 +644,21 @@ fn state_load() -> String {
     std::fs::read_to_string(extras::data_dir().join("notes.json")).unwrap_or_default()
 }
 
+/* «Стереть все данные»: копия заметок, конфиг VPN с ключами, журналы и копия базы уведомлений */
+#[tauri::command]
+fn state_wipe() -> bool {
+    let dir = extras::data_dir();
+    let mut ok = true;
+    for name in ["notes.json", "notes.json.tmp", "xray-config.json", "xray.log", "zapret.log"] {
+        match std::fs::remove_file(dir.join(name)) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => ok = false,
+            _ => {}
+        }
+    }
+    let _ = std::fs::remove_dir_all(std::env::temp_dir().join("nexora-wpn"));
+    ok
+}
+
 /* ---------- удаление Nexora: запускаем штатный деинсталлятор NSIS и закрываемся ---------- */
 #[tauri::command]
 fn uninstall_app(app: AppHandle) -> Result<bool, String> {
@@ -664,6 +676,7 @@ fn uninstall_app(app: AppHandle) -> Result<bool, String> {
     let _ = cmd.output();
     autostart_old_key(true);
     extras::shutdown();
+    extras::zapret_unload();
     let mut u = Command::new(&un);
     u.current_dir(&dir);
     u.spawn().map_err(|e| format!("не удалось запустить деинсталлятор: {}", e))?;
@@ -1101,13 +1114,17 @@ fn start_threads(app: AppHandle, st: Arc<AppState>) {
                             *last = t.clone();
                             let _ = app.emit("clipboard", json!({ "text": t, "at": now_ms() }));
                         }
-                    } else if !st.clip_last.lock().unwrap().starts_with("img:") {
-                        /* в буфере не текст: пробуем картинку (как в Electron — одна за раз, пока не сменится текст) */
-                        if let Ok(img) = c.get_image() {
-                            tries = 0;
+                    } else if let Ok(img) = c.get_image() {
+                        tries = 0;
+                        /* картинки различаем по содержимому: раньше вторая подряд не попадала в список, пока не скопирован текст */
+                        let key = image_key(img.width, img.height, &img.bytes);
+                        let mut last = st.clip_last.lock().unwrap();
+                        if *last == "img:self" {
+                            *last = key;
+                        } else if *last != key {
                             let url = extras::rgba_to_bmp_data_url(img.width, img.height, &img.bytes);
                             if !url.is_empty() {
-                                *st.clip_last.lock().unwrap() = format!("img:{}x{}:{}", img.width, img.height, url.len());
+                                *last = key;
                                 let _ = app.emit(
                                     "clipboard:image",
                                     json!({ "dataUrl": url, "w": img.width, "h": img.height, "at": now_ms() }),
@@ -1131,6 +1148,7 @@ fn start_threads(app: AppHandle, st: Arc<AppState>) {
         let mut tick: u32 = 0;
         let mut idle: u32 = 0;
         let mut seen = (i32::MIN, i32::MIN);
+        let mut screen: Option<(i32, i32, u32, u32, u64)> = None;
         loop {
             thread::sleep(Duration::from_millis(if idle > 40 { 100 } else { 50 }));
             let Some(win) = app.get_webview_window("main") else { continue };
@@ -1160,6 +1178,21 @@ fn start_threads(app: AppHandle, st: Arc<AppState>) {
             }
             let want = st.capture.load(Ordering::Relaxed) || geo;
             tick = tick.wrapping_add(1);
+            /* сменились разрешение, масштаб или основной монитор: переставляем окно. Пока остров раскрыт или идёт
+               снимок экрана (capture), ждём */
+            if tick % 40 == 0 {
+                if let Ok(Some(m)) = win.primary_monitor() {
+                    let now = (m.position().x, m.position().y, m.size().width, m.size().height, m.scale_factor().to_bits());
+                    match screen {
+                        None => screen = Some(now),
+                        Some(old) if old != now && !st.capture.load(Ordering::Relaxed) => {
+                            fit_window(&app);
+                            screen = Some(now);
+                        }
+                        _ => {}
+                    }
+                }
+            }
             /* раз в секунду принудительно выставляем состояние, но только пока окно должно ловить мышь:
                place_window/shot_layout трогают его напрямую, и кэш last мог разойтись с реальностью (после скриншота окно
                оставалось «глухим» к кликам). Когда мышь не над островом, ничего не трогаем: перезапись стиля окна
@@ -1172,7 +1205,14 @@ fn start_threads(app: AppHandle, st: Arc<AppState>) {
     });
 }
 
-fn place_window(app: &AppHandle) {
+fn image_key(w: usize, h: usize, bytes: &[u8]) -> String {
+    use std::hash::{Hash, Hasher};
+    let mut s = std::collections::hash_map::DefaultHasher::new();
+    bytes.hash(&mut s);
+    format!("img:{}x{}:{:x}", w, h, s.finish())
+}
+
+fn fit_window(app: &AppHandle) {
     let Some(win) = app.get_webview_window("main") else { return };
     if let Ok(Some(mon)) = win.primary_monitor() {
         let pos = mon.position();
@@ -1184,6 +1224,11 @@ fn place_window(app: &AppHandle) {
         let _ = win.set_position(PhysicalPosition::new(pos.x, pos.y));
         let _ = win.set_size(PhysicalSize::new(size.width, h));
     }
+}
+
+fn place_window(app: &AppHandle) {
+    fit_window(app);
+    let Some(win) = app.get_webview_window("main") else { return };
     let _ = win.set_ignore_cursor_events(true);
     let _ = win.show();
 }
@@ -1271,7 +1316,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             sys, ui_active, ui_sticky, hit, set_rect, media_key, media_state, media_seek, media_cover, vol_get, vol_set,
             vol_mute, clip_read, clip_write, open, power, theme_windows, minimize_all, autostart_get, autostart_set, quit,
-            notif_poll, notif_discord, state_save, state_load, uninstall_app,
+            notif_poll, notif_discord, state_save, state_load, state_wipe, uninstall_app,
             hide_window, auto_hide_set, mouse_pause, hk_set, clip_mark_image, shot_layout, extras::ps_run, extras::run_cmd, extras::launch,
             extras::tcp_ping, extras::xray_find, extras::xray_start, extras::xray_stop, extras::xray_state,
             extras::bp_info, extras::bp_read, extras::bp_start, extras::bp_stop, extras::bp_state,

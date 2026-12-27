@@ -34,6 +34,21 @@ jobs:
           Copy-Item xray-tmp/geosite.dat xray/geosite.dat -Force
           Get-ChildItem xray
 
+      # версия и сумма те же, что в src-tauri/scripts/bpupdate.ps1
+      - name: Вшить набор zapret в установщик
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tag = '1.10.4'
+          Invoke-WebRequest -Uri "https://github.com/Flowseal/zapret-discord-youtube/releases/download/$tag/zapret-discord-youtube-$tag.zip" -OutFile zapret.zip
+          if ((Get-FileHash zapret.zip -Algorithm SHA256).Hash -ne '291af673bd0238506f9548e0e94ca0abf244000f4c9a06960544fb01c5f97b34') { throw 'контрольная сумма zapret не совпала' }
+          Expand-Archive -Path zapret.zip -DestinationPath zapret-tmp -Force
+          $winws = Get-ChildItem zapret-tmp -Recurse -Filter winws.exe | Select-Object -First 1
+          New-Item -ItemType Directory -Force -Path zapret | Out-Null
+          Copy-Item -Path (Join-Path $winws.Directory.Parent.FullName '*') -Destination zapret -Recurse -Force
+          Set-Content -Path zapret/version.txt -Value $tag -NoNewline
+          if (-not (Test-Path zapret/bin/winws.exe)) { throw 'winws.exe не скопировался (антивирус?)' }
+
       - uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -10,6 +10,11 @@ $checkOnly = ($env:ISL_CHECK -eq '1')
 
 function Out-Json($o) { $o | ConvertTo-Json -Compress -Depth 4 }
 
+# Версия zapret закреплена: начиная с 2.0.0 набор перешёл на winws2.exe и другой формат стратегий, Nexora их не понимает.
+# Та же версия и сумма указаны в .github/workflows/release.yml.
+$zapretTag = '1.10.4'
+$zapretSha = '291af673bd0238506f9548e0e94ca0abf244000f4c9a06960544fb01c5f97b34'
+
 $tmp = $null
 try {
   if ($comp -eq 'zapret') { $repo = 'Flowseal/zapret-discord-youtube'; $sub = 'zapret' }
@@ -20,7 +25,14 @@ try {
   $verFile = Join-Path $root 'version.txt'
   $hdr = @{ 'User-Agent' = 'Nexora'; 'Accept' = 'application/vnd.github+json' }
 
-  $rel = Invoke-RestMethod -Uri ("https://api.github.com/repos/$repo/releases/latest") -Headers $hdr -TimeoutSec 25
+  if ($comp -eq 'zapret') {
+    $zipName = "zapret-discord-youtube-$zapretTag.zip"
+    $rel = [pscustomobject]@{ tag_name = $zapretTag; assets = @([pscustomobject]@{
+      name = $zipName; digest = "sha256:$zapretSha"
+      browser_download_url = "https://github.com/$repo/releases/download/$zapretTag/$zipName" }) }
+  } else {
+    $rel = Invoke-RestMethod -Uri ("https://api.github.com/repos/$repo/releases/latest") -Headers $hdr -TimeoutSec 25
+  }
   $tag = [string]$rel.tag_name
   $cur = ''
   if (Test-Path $verFile) { $cur = ([string](Get-Content $verFile -Raw)).Trim() }
@@ -35,10 +47,7 @@ try {
   }
 
   if ($comp -eq 'zapret') {
-    # берём zip-архивы релиза; сначала самый похожий на сам набор, остальные — запасные
-    $zips = @($rel.assets | Where-Object { $_.name -like '*.zip' } |
-      Sort-Object @{ Expression = { if ($_.name -match 'zapret|discord|youtube') { 0 } else { 1 } } })
-    $asset = $zips | Select-Object -First 1
+    $asset = $rel.assets | Select-Object -First 1
   } else {
     $asset = $rel.assets | Where-Object { $_.name -eq 'TgWsProxy_windows.exe' } | Select-Object -First 1
   }
@@ -60,6 +69,44 @@ try {
   }
 
   if ($comp -eq 'zapret') {
+    # проверяем, что winws.exe вообще есть внутри архива (иначе это не тот zip)
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $inZip = $false
+    $zr = [System.IO.Compression.ZipFile]::OpenRead($file)
+    try { $inZip = @($zr.Entries | Where-Object { $_.FullName -match '(^|[\\/])bin[\\/]winws\.exe$' }).Count -gt 0 }
+    finally { $zr.Dispose() }
+    if (-not $inZip) { throw 'в архиве релиза нет bin\winws.exe, набор не обновлён' }
+
+    # распаковываем во временную папку; корень набора - папка, внутри которой лежит bin\winws.exe
+    $unpack = Join-Path $tmp 'unpack'
+    [System.IO.Compression.ZipFile]::ExtractToDirectory($file, $unpack)
+    $winws = Get-ChildItem -LiteralPath $unpack -Recurse -Filter 'winws.exe' |
+      Where-Object { $_.Directory.Name -eq 'bin' } | Select-Object -First 1
+    if ($null -eq $winws) { throw 'после распаковки нет winws.exe (возможно, его удалил антивирус)' }
+
+    # новый набор собираем рядом со старым и подменяем переименованием: при сбое остаётся старый
+    $new = $root + '.new'
+    $old = $root + '.old'
+    foreach ($d in $new, $old) {
+      if (Test-Path -LiteralPath $d) { Remove-Item -LiteralPath $d -Recurse -Force }
+    }
+    New-Item -ItemType Directory -Path $new -Force | Out-Null
+    Get-ChildItem -LiteralPath $winws.Directory.Parent.FullName -Force |
+      Copy-Item -Destination $new -Recurse -Force
+
+    # свои списки пользователя (list-*-user.txt, ipset-*-user.txt) переносим в новый набор
+    $oldLists = Join-Path $root 'lists'
+    if (Test-Path -LiteralPath $oldLists) {
+      $newLists = Join-Path $new 'lists'
+      New-Item -ItemType Directory -Path $newLists -Force | Out-Null
+      Get-ChildItem -LiteralPath $oldLists -Filter '*-user.txt' | Copy-Item -Destination $newLists -Force
+    }
+    if (-not (Test-Path -LiteralPath (Join-Path $new 'bin\winws.exe'))) {
+      throw 'winws.exe не скопировался (возможно, его удалил антивирус)'
+    }
+    [IO.File]::WriteAllText((Join-Path $new 'version.txt'), $tag)
+
+    # всё проверено и собрано: только теперь останавливаем обход, чтобы при ошибке выше он продолжал работать
     # остановить winws из нашей папки (чужой отдельный zapret не трогаем) и драйвер, чтобы файлы не были заняты
     Get-Process -Name winws -ErrorAction SilentlyContinue |
       Where-Object { $_.Path -and $_.Path.StartsWith($root, [StringComparison]::OrdinalIgnoreCase) } |
@@ -70,8 +117,32 @@ try {
     if ($foreign.Count -eq 0) { & sc.exe stop WinDivert 2>$null | Out-Null }
     Start-Sleep -Milliseconds 400
 
-    # проверяем, что winws.exe вообще есть внутри архива (иначе это не тот zip)
-    Add-Type -AssemblyName System.IO.Compression.FileSystem
-    $inZip = $false
-    $zr = [System.IO.Compression.ZipFile]::OpenRead($file)
-    try { $inZ
+    if (Test-Path -LiteralPath $root) { [IO.Directory]::Move($root, $old) }
+    try { [IO.Directory]::Move($new, $root) }
+    catch {
+      if (Test-Path -LiteralPath $old) { [IO.Directory]::Move($old, $root) }
+      throw
+    }
+    Remove-Item -LiteralPath $old -Recurse -Force -ErrorAction SilentlyContinue
+  } else {
+    New-Item -ItemType Directory -Path $root -Force | Out-Null
+    $exe = Join-Path $root 'TgWsProxy_windows.exe'
+    $staged = $exe + '.new'
+    Copy-Item -LiteralPath $file -Destination $staged -Force
+    # гасим только свой прокси (по полному пути), чтобы освободить файл
+    Get-Process -Name 'TgWsProxy_windows' -ErrorAction SilentlyContinue |
+      Where-Object { $_.Path -eq $exe } |
+      Stop-Process -Force -ErrorAction SilentlyContinue
+    Start-Sleep -Milliseconds 400
+    Move-Item -LiteralPath $staged -Destination $exe -Force
+    [IO.File]::WriteAllText($verFile, $tag)
+  }
+
+  Out-Json @{ ok = $true; updated = $true; version = $tag; current = $cur; verified = $verified }
+} catch {
+  Out-Json @{ ok = $false; err = [string]$_.Exception.Message }
+} finally {
+  foreach ($left in $new, $staged, $tmp) {
+    if ($left -and (Test-Path -LiteralPath $left)) { Remove-Item -LiteralPath $left -Recurse -Force -ErrorAction SilentlyContinue }
+  }
+}

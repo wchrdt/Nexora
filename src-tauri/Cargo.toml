@@ -1,6 +1,6 @@
 [package]
 name = "nexora"
-version = "1.9.33"
+version = "1.9.34"
 description = "Nexora"
 edition = "2021"
 
