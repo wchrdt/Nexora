@@ -241,9 +241,21 @@ pub async fn ps_run(
     .map_err(|e| e.to_string())
 }
 
-/* ---------- командная строка (cmd /C) ---------- */
-#[tauri::command(rename_all = "snake_case")]
-pub async fn run_cmd(cmd: String, timeout_ms: Option<u64>) -> Result<Value, String> {
+/* ---------- только три системные команды: произвольную строку интерфейс передать не может ---------- */
+#[tauri::command]
+pub async fn net_cmd(kind: String, ssid: Option<String>) -> Result<Value, String> {
+    let cmd = match kind.as_str() {
+        "tasks" => "tasklist /FO CSV /NH".to_string(),
+        "wifi_list" => "netsh wlan show networks mode=bssid".to_string(),
+        "wifi_connect" => {
+            let s = ssid.unwrap_or_default();
+            if s.is_empty() || s.len() > 96 || s.chars().any(|c| c.is_control() || "\"&|<>^%".contains(c)) {
+                return Err("имя сети не разрешено".to_string());
+            }
+            format!("netsh wlan connect name=\"{s}\"")
+        }
+        _ => return Err("неизвестная команда".to_string()),
+    };
     tauri::async_runtime::spawn_blocking(move || {
         let mut c = Command::new("cmd.exe");
         #[cfg(windows)]
@@ -257,7 +269,7 @@ pub async fn run_cmd(cmd: String, timeout_ms: Option<u64>) -> Result<Value, Stri
         if let Some(h) = std::env::var_os("USERPROFILE") {
             c.current_dir(h);
         }
-        out_json(run_with_timeout(c, None, Duration::from_millis(timeout_ms.unwrap_or(20000))))
+        out_json(run_with_timeout(c, None, Duration::from_millis(20000)))
     })
     .await
     .map_err(|e| e.to_string())

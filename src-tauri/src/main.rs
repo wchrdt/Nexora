@@ -16,10 +16,14 @@ use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
 #[cfg(windows)]
 mod levels;
+mod echo;
+mod remote;
 mod extras;
 mod notif;
 mod smtc;
 mod music;
+#[cfg(windows)]
+mod cpuclean;
 
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
@@ -236,6 +240,72 @@ fn sys_snapshot(s: &AppState) -> Value {
     })
 }
 
+/* ---------- очистка оперативной памяти ---------- */
+/* Сбрасывает рабочие наборы процессов: Windows забирает у программ неиспользуемые страницы,
+   а нужные они потом подгружают обратно. Процессы, к которым нет доступа, пропускаются. */
+#[cfg(windows)]
+mod memclean {
+    use std::ffi::c_void;
+
+    const PROCESS_SET_QUOTA: u32 = 0x0100;
+    const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
+
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn OpenProcess(access: u32, inherit: i32, pid: u32) -> *mut c_void;
+        fn K32EmptyWorkingSet(process: *mut c_void) -> i32;
+        fn CloseHandle(handle: *mut c_void) -> i32;
+    }
+
+    /* возвращает, у скольких процессов удалось сбросить память */
+    pub fn trim(pids: &[u32]) -> u32 {
+        let mut done = 0;
+        for &pid in pids {
+            let h = unsafe { OpenProcess(PROCESS_SET_QUOTA | PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
+            if h.is_null() {
+                continue;
+            }
+            if unsafe { K32EmptyWorkingSet(h) } != 0 {
+                done += 1;
+            }
+            unsafe { CloseHandle(h) };
+        }
+        done
+    }
+}
+
+/* (занято, всего) в байтах */
+fn mem_usage(s: &AppState) -> (u64, u64) {
+    let mut sys = s.sys.lock().unwrap();
+    sys.refresh_memory();
+    let total = sys.total_memory();
+    (total.saturating_sub(sys.available_memory()), total)
+}
+
+fn mem_clean_blocking(s: &AppState) -> Result<Value, String> {
+    /* сначала процессор: после сброса памяти программы подгружают её обратно и замер CPU был бы искажён */
+    #[cfg(windows)]
+    let plan = cpuclean::calm();
+    let (before, _) = mem_usage(s);
+    #[cfg(windows)]
+    let (count, calmed, cpu_skipped) = (memclean::trim(&plan.trim), plan.names, plan.skipped);
+    #[cfg(not(windows))]
+    let (count, calmed, cpu_skipped) = (0u32, Vec::<String>::new(), false);
+    /* ошибка — только если не вышло ничего: иначе интерфейс должен знать, что CPU уже приглушён */
+    if count == 0 && calmed.is_empty() {
+        return Err("не удалось очистить память".into());
+    }
+    thread::sleep(Duration::from_millis(800)); /* даём Windows пересчитать память */
+    let (after, total) = mem_usage(s);
+    Ok(json!({
+        "freedMb": before.saturating_sub(after) / 1_048_576,
+        "ram": (after as f64 / total.max(1) as f64 * 100.0).round(),
+        "calmed": calmed,
+        "cpuSkipped": cpu_skipped,
+        "memOk": count > 0
+    }))
+}
+
 /* ---------- громкость ---------- */
 fn vol_call(s: &AppState, cmd: &str) -> Value {
     let line = s.audio.request(cmd, Duration::from_secs(15));
@@ -346,6 +416,14 @@ fn media_state_blocking(s: &AppState) -> Option<Value> {
 async fn sys(state: St<'_>) -> Result<Value, String> {
     let s = state.inner().clone();
     Ok(sys_snapshot(&s))
+}
+
+#[tauri::command]
+async fn mem_clean(state: St<'_>) -> Result<Value, String> {
+    let s = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || mem_clean_blocking(&s))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -646,7 +724,10 @@ fn state_load() -> String {
 
 /* «Стереть все данные»: копия заметок, конфиг VPN с ключами, журналы и копия базы уведомлений */
 #[tauri::command]
-fn state_wipe() -> bool {
+fn state_wipe(app: AppHandle) -> bool {
+    /* Эхо: выйти из комнаты, забыть код и удалить историю (ключ ника остаётся, иначе ник не вернуть) */
+    echo::echo_leave(app.state());
+    echo::echo_forget();
     let dir = extras::data_dir();
     let mut ok = true;
     for name in ["notes.json", "notes.json.tmp", "xray-config.json", "xray.log", "zapret.log"] {
@@ -656,6 +737,13 @@ fn state_wipe() -> bool {
         }
     }
     let _ = std::fs::remove_dir_all(std::env::temp_dir().join("nexora-wpn"));
+    if let Ok(Ok(files)) = app.path().app_data_dir().map(std::fs::read_dir) {
+        for f in files.flatten().map(|e| e.path()) {
+            if f.extension().is_some_and(|x| x == "echo" || x == "tmp") && std::fs::remove_file(&f).is_err() {
+                ok = false;
+            }
+        }
+    }
     ok
 }
 
@@ -1036,6 +1124,8 @@ fn start_threads(app: AppHandle, st: Arc<AppState>) {
             let mut fs_ticks: u32 = 0;
             loop {
                 thread::sleep(Duration::from_millis(700));
+                #[cfg(windows)]
+                cpuclean::note_foreground();
                 let fs = !st.capture.load(Ordering::Relaxed) && fullscreen_busy();
                 fs_ticks = if fs { fs_ticks.saturating_add(1) } else { 0 };
                 st.in_fs.store(fs, Ordering::Relaxed);
@@ -1226,6 +1316,17 @@ fn fit_window(app: &AppHandle) {
     }
 }
 
+#[tauri::command]
+fn echo_full(app: AppHandle, on: bool) {
+    fit_window(&app);
+    if !on { return; }
+    let Some(win) = app.get_webview_window("main") else { return };
+    if let Ok(Some(m)) = win.primary_monitor() {
+        let s = m.size();
+        let _ = win.set_size(PhysicalSize::new(s.width, s.height.saturating_sub(4)));
+    }
+}
+
 fn place_window(app: &AppHandle) {
     fit_window(app);
     let Some(win) = app.get_webview_window("main") else { return };
@@ -1267,13 +1368,18 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
 }
 
 fn main() {
+    /* служебный запуск (сторож приглушённых процессов) не открывает приложение */
+    #[cfg(windows)]
+    if cpuclean::guard_mode() {
+        return;
+    }
     /* Визуализатор и страница музыки замирали, когда WebView2 считал окно скрытым/перекрытым (остров прозрачный и всегда сверху,
        окно музыки лежит за краем экрана): браузер замедлял таймеры и requestAnimationFrame. Отключаем это замедление. Флаги задаются ТОЛЬКО здесь, для всех окон сразу: у окна музыки и главного окна они обязаны совпадать,
        иначе WebView2 не создаёт второе окно (одна папка данных, разные параметры) и Яндекс Музыка во встроенном окне не открывается. */
     if std::env::var_os("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS").is_none() {
         std::env::set_var(
             "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS",
-            "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,CalculateNativeWinOcclusion,IntensiveWakeUpThrottling --disable-background-timer-throttling --disable-renderer-backgrounding --disable-backgrounding-occluded-windows",
+            "--disable-features=msWebOOUI,msPdfOOUI,CalculateNativeWinOcclusion,IntensiveWakeUpThrottling --disable-background-timer-throttling --disable-renderer-backgrounding --disable-backgrounding-occluded-windows",
         );
     }
     let state = Arc::new(AppState {
@@ -1313,11 +1419,13 @@ fn main() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
         .manage(state.clone())
+        .manage(echo::Echo::default())
         .invoke_handler(tauri::generate_handler![
-            sys, ui_active, ui_sticky, hit, set_rect, media_key, media_state, media_seek, media_cover, vol_get, vol_set,
+            echo::echo_join, echo::echo_leave, echo::echo_send, echo::echo_save, echo::echo_last, echo::echo_forget, remote::remote_arm, remote::remote_input, remote::remote_release, echo_full,
+            sys, mem_clean, ui_active, ui_sticky, hit, set_rect, media_key, media_state, media_seek, media_cover, vol_get, vol_set,
             vol_mute, clip_read, clip_write, open, power, theme_windows, minimize_all, autostart_get, autostart_set, quit,
             notif_poll, notif_discord, state_save, state_load, state_wipe, uninstall_app,
-            hide_window, auto_hide_set, mouse_pause, hk_set, clip_mark_image, shot_layout, extras::ps_run, extras::run_cmd, extras::launch,
+            hide_window, auto_hide_set, mouse_pause, hk_set, clip_mark_image, shot_layout, extras::ps_run, extras::net_cmd, extras::launch,
             extras::tcp_ping, extras::xray_find, extras::xray_start, extras::xray_stop, extras::xray_state,
             extras::bp_info, extras::bp_read, extras::bp_start, extras::bp_stop, extras::bp_state,
             extras::tg_start, extras::tg_stop, extras::tg_state,
@@ -1341,6 +1449,9 @@ fn main() {
             });
             /* если прошлый запуск упал при включённом VPN, возвращаем прежние настройки системного прокси */
             thread::spawn(|| extras::restore_proxy_if_stale());
+            /* и приоритет программ, если прошлый запуск не успел его вернуть */
+            #[cfg(windows)]
+            thread::spawn(cpuclean::recover);
             place_window(&handle);
             build_tray(&handle)?;
             apply_hotkeys(&handle, &st_setup);
@@ -1359,6 +1470,8 @@ fn main() {
 
     app.run(move |_handle, event| {
         if let RunEvent::Exit = event {
+            #[cfg(windows)]
+            cpuclean::restore_all();
             state.audio.stop();
             state.media.stop();
             state.mctl.stop();

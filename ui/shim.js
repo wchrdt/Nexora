@@ -26,7 +26,7 @@
 
   /* ---------- вспомогательное: PowerShell-скрипты, cmd, HTTP ---------- */
   const ps = (name, env, o) => inv('ps_run', Object.assign({ name, env: env || {} }, o || {}));
-  const runCmd = (cmd, ms) => inv('run_cmd', { cmd: String(cmd), timeout_ms: ms || 20000 });
+  const netCmd = (kind, ssid) => inv('net_cmd', { kind, ssid: ssid || null });
 
   /* HTTP через PowerShell (без CORS): { status, headers{lowercase}, body, err } или null */
   async function http(url, o) {
@@ -568,7 +568,7 @@ return JSON.stringify({href:location.href.slice(0,120),title:(document.title||''
     };
   }
   async function vpnConnect(link) {
-    const t = await runCmd('tasklist /FO CSV /NH', 8000);
+    const t = await netCmd('tasks');
     if (t && /"happ[^"]*\.exe"/i.test(String(t.out || ''))) return { ok: false, err: 'Закрой Happ: вместе с ним остров работать не будет' };
     let cfg;
     try { cfg = buildXrayConfig(String(link || '')); } catch (e) { return { ok: false, err: 'Не разобрал сервер: ' + (e && e.message) }; }
@@ -578,7 +578,7 @@ return JSON.stringify({href:location.href.slice(0,120),title:(document.title||''
 
   /* ---------- Wi-Fi ---------- */
   async function wifiList() {
-    const r = await runCmd('netsh wlan show networks mode=bssid', 12000);
+    const r = await netCmd('wifi_list');
     if (!r || !r.ok) return [];
     const networks = [];
     for (const b of String(r.out || '').split(/\r?\n\r?\n/)) {
@@ -637,7 +637,7 @@ return (Date.now()-window.__t0>9000)?JSON.stringify({d:''}):'';
   async function wifiConnect(ssid) {
     ssid = String(ssid || '');
     if (!ssid || /["&|<>^%\r\n]/.test(ssid)) { inv('open', { target: 'ms-settings:network-wifi' }); return false; }
-    const r = await runCmd('netsh wlan connect name="' + ssid + '"', 15000);
+    const r = await netCmd('wifi_connect', ssid);
     const ok = !!(r && r.ok);
     if (!ok) inv('open', { target: 'ms-settings:network-wifi' });
     return ok;
@@ -775,6 +775,7 @@ return (Date.now()-window.__t0>9000)?JSON.stringify({d:''}):'';
 
     sys: () => inv('sys'),
     onSys: fn => on('sys', fn),
+    memClean: () => inv('mem_clean'),
 
     media: k => inv('media_key', { key: k }),
     mediaState: () => inv('media_state'),
@@ -852,11 +853,6 @@ return (Date.now()-window.__t0>9000)?JSON.stringify({d:''}):'';
     shotLayout: async f => (await inv('shot_layout', { full: !!f })) === true,
     saveShot,
 
-    runCommand: async cmd => {
-      const r = await runCmd(String(cmd || ''), 20000);
-      if (!r) return { ok: false, out: '', err: 'Нет ответа от приложения' };
-      return { ok: !!r.ok, out: String(r.out || '') + String(r.err || ''), err: r.ok ? '' : (r.timedOut ? 'Команда выполнялась слишком долго' : 'Команда завершилась с ошибкой') };
-    },
 
     autostartGet: () => inv('autostart_get'),
     autostartSet: v => inv('autostart_set', { v: !!v }),

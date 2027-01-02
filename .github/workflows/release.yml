@@ -27,7 +27,8 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path xray | Out-Null
-          Invoke-WebRequest -Uri "https://github.com/XTLS/Xray-core/releases/latest/download/Xray-windows-64.zip" -OutFile xray.zip
+          Invoke-WebRequest -Uri "https://github.com/XTLS/Xray-core/releases/download/v26.12.31/Xray-windows-64.zip" -OutFile xray.zip
+          if ((Get-FileHash xray.zip -Algorithm SHA256).Hash -ne '541f954e95784443e84a0fe5fd09d636d139e155273b095cd810adc008bcd4b3') { throw 'контрольная сумма Xray не совпала' }
           Expand-Archive -Path xray.zip -DestinationPath xray-tmp -Force
           Copy-Item xray-tmp/xray.exe xray/xray.exe -Force
           Copy-Item xray-tmp/geoip.dat xray/geoip.dat -Force

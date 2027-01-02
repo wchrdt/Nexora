@@ -19,7 +19,7 @@
 }
 html[data-theme="light"]{
   --bg:#f4f4f5;--panel:#ffffff;--card:#f1f1f3;--card2:#e7e7ea;--line:#d4d4d8;
-  --text:#18181b;--muted:#52525b;--dim:#a1a1aa;
+  --text:#18181b;--muted:#52525b;--dim:#71717a;
 }
 *{box-sizing:border-box;margin:0;padding:0}
 *{scrollbar-width:thin;scrollbar-color:var(--accent) var(--card)}
@@ -578,6 +578,8 @@ input[type=range]::-webkit-slider-thumb{appearance:none;width:14px;height:14px;b
 /* система + интернет: карточка из двух блоков */
 .sys-split{display:grid;grid-template-columns:minmax(0,.9fr) minmax(0,1.1fr)}
 .sys-col{min-width:0}
+.sys-actions{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.sys-actions .btn{min-width:0;padding:5px 6px;line-height:1.25;text-align:center}
 .net-col{border-left:1px solid var(--line);margin-left:12px;padding-left:12px}
 .net-list{display:flex;flex-direction:column;gap:2px}
 .net-list.open{max-height:250px;overflow-y:auto;padding-right:3px}
@@ -647,6 +649,45 @@ input[type=range]::-webkit-slider-thumb{appearance:none;width:14px;height:14px;b
 }
 #viz{contain:layout style}
 .island.expanded .pill *{animation-play-state:paused!important}
+/* Эхо */
+.tab{padding:0 8px;gap:5px;white-space:nowrap}
+.tab[data-tab="settings"] span:last-child{display:none}
+#nxApp{display:none;gap:12px;height:100%}
+.nx-side{width:200px;flex:none;display:flex;flex-direction:column;gap:6px;overflow-y:auto}
+.nx-side>*{flex:none}
+.nx-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:7px}
+.nx-list button{display:block;width:100%;text-align:left;padding:5px 9px;border-radius:9px;color:var(--muted)}
+.nx-list button.on{background:var(--card2);color:var(--text)}
+#nxPeople,.nx-note{color:var(--muted);font-size:12px}
+.nx-note{margin:6px 0 12px}
+.nx-msg{user-select:text;overflow-wrap:anywhere}
+.nx-msg b{color:var(--accent);margin-right:7px}
+.nx-msg small{color:var(--dim)}
+.nx-msg div{white-space:pre-wrap}
+.nx-msg img{display:block;max-width:100%;max-height:220px;border-radius:8px;margin-top:4px}
+.nx-msg a{color:var(--accent)}
+.nx-day{text-align:center;color:var(--dim);font-size:11px;margin:6px 0}
+/* меню и сетки подстраиваются под ширину острова, а не окна (классы ставит fitIsland) */
+.tabs>*{flex-shrink:0}
+.tabs.compact{gap:2px;padding:0 8px}
+.tabs.compact .tab:not(.on) span:last-child{display:none}
+.island.narrow .page .home-grid,.island.narrow .page .text-grid,.island.narrow .page .notes-grid,.island.narrow .page .weather-grid,.island.narrow .page .settings-grid{grid-template-columns:minmax(0,1fr)}
+.island.narrow .page .text-grid,.island.narrow .page .notes-grid,.island.narrow .page .weather-grid{height:auto}
+.island.narrow .text-grid textarea,.island.narrow .notes-grid textarea{min-height:170px}
+.island.narrow .wx-body{overflow-y:auto}
+.island.narrow .w-main{overflow:visible}
+/* крупный «Масштаб»: остров не должен выезжать за края экрана */
+.island.expanded{width:min(var(--w),calc(96vw / var(--scale)));height:min(var(--h),calc((100vh - var(--top) - 20px) / var(--scale)))}
+.island.expanded.lyx{height:min(calc(var(--h) + 120px),calc((100vh - var(--top) - 20px) / var(--scale)))}
+.island.expanded.netx{width:min(calc(var(--w) + 40px),calc(96vw / var(--scale)));height:min(calc(var(--h) + 220px),calc((100vh - var(--top) - 20px) / var(--scale)))}
+.island.expanded.netx.lyx{height:min(calc(var(--h) + 340px),calc((100vh - var(--top) - 20px) / var(--scale)))}
+/* светлая тема: читаемые акцентные надписи и видимый белый кружок */
+html[data-theme="light"] :is(a,.xlink,.setting output,.note-tab.on,.nx-msg b,.nx-msg a){color:color-mix(in srgb,var(--accent) 55%,#000)}
+html[data-theme="light"] .swatch:not(.on){border-color:rgba(0,0,0,.2)}
+/* стекло: на светлых обоях белый текст развёрнутого острова не читался, ползунок густоты по-прежнему работает */
+html[data-theme="glass"] .island.expanded{background-color:color-mix(in srgb,color-mix(in srgb,var(--accent) calc(var(--lg-tint,0)*100%),#262634) calc(var(--opacity)*(.55 + .45*var(--lg-fill,.36))*100%),transparent)}
+html[data-theme="glass"] .island.expanded :is(.setting output,a){color:color-mix(in srgb,var(--accent2) 30%,#fff)}
+#wHourly:empty,#wDaily:empty{display:none}
 </style>
 </head>
 <body>
@@ -692,15 +733,16 @@ input[type=range]::-webkit-slider-thumb{appearance:none;width:14px;height:14px;b
 
     <div class="panel">
       <nav class="tabs" id="tabs">
-        <button class="tab on" data-tab="home"><span class="ico">🏠</span><span>Главная</span></button>
-        <button class="tab" data-tab="clipboard"><span class="ico">📋</span><span>Буфер</span></button>
-        <button class="tab" data-tab="text"><span class="ico">🔤</span><span>Текст</span></button>
-        <button class="tab" data-tab="chat"><span class="ico">💬</span><span>Чат</span></button>
-        <button class="tab" data-tab="music"><span class="ico">🎵</span><span>Музыка</span></button>
-        <button class="tab" data-tab="notes"><span class="ico">📝</span><span>Заметка</span></button>
-        <button class="tab" data-tab="weather"><span class="ico">🌤️</span><span>Погода</span></button>
-        <button class="tab" data-tab="control"><span class="ico">🎛️</span><span>Управление</span></button>
-        <button class="tab" data-tab="settings"><span class="ico">⚙️</span><span>Настройки</span></button>
+        <button class="tab on" data-tab="home" title="Главная"><span class="ico">🏠</span><span>Главная</span></button>
+        <button class="tab" data-tab="clipboard" title="Буфер"><span class="ico">📋</span><span>Буфер</span></button>
+        <button class="tab" data-tab="text" title="Текст"><span class="ico">🔤</span><span>Текст</span></button>
+        <button class="tab" data-tab="chat" title="Чат"><span class="ico">💬</span><span>Чат</span></button>
+        <button class="tab" data-tab="echo" title="Эхо"><span class="ico">📡</span><span>Эхо</span></button>
+        <button class="tab" data-tab="music" title="Музыка"><span class="ico">🎵</span><span>Музыка</span></button>
+        <button class="tab" data-tab="notes" title="Заметка"><span class="ico">📝</span><span>Заметка</span></button>
+        <button class="tab" data-tab="weather" title="Погода"><span class="ico">🌤️</span><span>Погода</span></button>
+        <button class="tab" data-tab="control" title="Управление"><span class="ico">🎛️</span><span>Управление</span></button>
+        <button class="tab" data-tab="settings" title="Настройки"><span class="ico">⚙️</span><span>Настройки</span></button>
         <div class="sp"></div>
         <button class="iconbtn" id="btnSound" title="Звук">🔊</button>
         <button class="iconbtn" id="btnPin">📌</button>
@@ -786,7 +828,10 @@ input[type=range]::-webkit-slider-thumb{appearance:none;width:14px;height:14px;b
                     <div class="row" style="justify-content:space-between;margin-top:6px"><span class="muted">Память</span><b id="sRam">0%</b></div>
                     <div class="row" style="justify-content:space-between;margin-top:6px"><span class="muted">Аптайм</span><b id="sUp">0ч</b></div>
                     <div class="hr"></div>
-                    <button class="btn sm" id="sysToChat">Разобрать через AI</button>
+                    <div class="sys-actions">
+                      <button class="btn sm" id="sysToChat">Разобрать через AI</button>
+                      <button class="btn sm" id="memClean">Очистить память и CPU</button>
+                    </div>
                   </div>
                   <div class="sys-col net-col" id="netBox">
                     <h3>Интернет <span class="sp"></span><span class="tag" id="netCount"></span></h3>
@@ -846,7 +891,7 @@ input[type=range]::-webkit-slider-thumb{appearance:none;width:14px;height:14px;b
         <section class="page" data-page="chat">
           <div class="chat-wrap">
             <div class="chat-tabs">
-              <button class="chat-tab on" data-chat="claude">✦ Claude</button>
+              <button class="chat-tab on" data-chat="claude">✦ AI</button>
               <button class="chat-tab" data-chat="telegram">✈️ Telegram</button>
               <div style="flex:1"></div>
               <button class="btn sm" id="chatSettings">Ключи</button>
@@ -883,6 +928,33 @@ input[type=range]::-webkit-slider-thumb{appearance:none;width:14px;height:14px;b
                 <textarea class="inp" id="tgInput" placeholder="Сообщение в Telegram…"></textarea>
                 <button class="send" id="tgSend">↑</button>
               </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ЭХО: мессенджер -->
+        <section class="page" data-page="echo">
+          <div class="card" id="nxLobby" style="max-width:430px;margin:60px auto">
+            <h3>Эхо: чат и голос для своих</h3>
+            <div class="nx-note">Создайте комнату и отправьте код друзьям. Чат идёт зашифрованным (TLS и ключ из кода комнаты) через публичный сервер broker.emqx.io. В голосовом участники соединяются напрямую и могут узнать IP друг друга, поэтому давайте код только своим.</div>
+            <button class="btn pri" id="nxCreate">Создать комнату</button>
+            <div style="display:flex;gap:7px;margin-top:10px"><input class="inp" id="nxCode" placeholder="Код комнаты"><button class="btn" id="nxJoin">Войти</button></div>
+          </div>
+          <div id="nxApp">
+            <div class="nx-side">
+              <input class="inp" id="nxNick" maxlength="24" title="Ваш ник">
+              <button class="btn sm" id="nxCopy">Скопировать код</button>
+              <div class="nx-list" id="nxChannels"></div>
+              <input class="inp" id="nxNew" maxlength="24" placeholder="Новый канал + Enter">
+              <button class="btn sm" id="nxVoice"></button>
+              <button class="btn sm" id="nxMute"></button>
+              <div id="nxPeople"></div>
+              <button class="btn sm" id="nxLeave">Выйти из комнаты</button>
+            </div>
+            <div class="nx-main">
+              <b id="nxTitle"></b>
+              <div class="messages" id="nxMsgs"></div>
+              <div class="composer"><textarea class="inp" id="nxInput" maxlength="2000" placeholder="Сообщение…"></textarea><button class="send" id="nxSend">↑</button></div>
             </div>
           </div>
         </section>
@@ -1192,14 +1264,14 @@ const S = {
   tiles:['area','screen','ocr','qr'],
   apps:['explorer','notepad','terminal','browser','calc'],
   sys:{cpu:0,ram:0,uptime:0,cores:8},
-  weather:{city:'Красноярск',temp:0,desc:'Загрузка…',icon:'🌡️',feels:0,min:0,max:0,humidity:0,wind:0,dir:0,pressure:760,uv:0,rain:0,dew:0,sunrise:'—',sunset:'—',hourly:[]},
+  weather:{ok:false,city:'Красноярск',temp:0,desc:'Загрузка…',icon:'🌡️',feels:0,min:0,max:0,humidity:0,wind:0,dir:0,pressure:760,uv:0,rain:0,dew:0,sunrise:'—',sunset:'—',hourly:[]},
   notes:[
     {id:uid(),title:'Выпуск в пятницу',body:'✓ Мини-плеер в пилюле\n☐ Записать ролик\n☐ Проверить обновление\n\nНе забыть: позвонить Ане',at:now}
   ],
   noteId:null,
   timer:{total:300,left:300,running:false},
   reminders:[],
-  ai:[{id:uid(),role:'assistant',text:'Привет! Я Claude внутри острова. Добавь ключ в настройках — и будем говорить по-настоящему. Без ключа работаю в демо-режиме.',at:now}],
+  ai:[{id:uid(),role:'assistant',text:'Привет! Я AI-помощник внутри острова. Добавь ключ в настройках — и будем говорить по-настоящему. Без ключа работаю в демо-режиме.',at:now}],
   aiBusy:false,
   tg:{token:'',me:null,chats:{},active:null,offset:0,polling:false},
   music:{i:0,playing:false,vol:.7,list:[]}, mvol:100, mvolTouched:false,
@@ -1265,7 +1337,7 @@ function load(){
     if(d.tiles)S.tiles=d.tiles.filter(t=>!['record','clean','picker','command'].includes(t));
     if(d.notes)S.notes=d.notes;
     if(d.reminders)S.reminders=d.reminders;
-    if(d.ai)S.ai=d.ai;
+    if(d.ai)S.ai=d.ai.map(m=>m.role==='assistant'&&m.text?{...m,text:m.text.replace(/^Привет! Я Claude внутри острова\./,'Привет! Я AI-помощник внутри острова.')}:m);
     S.anthropicKey=d.anthropicKey||'';
     S.qwenKey=d.qwenKey||S.qwenKey;
     if(Array.isArray(d.apps))S.apps=d.apps.slice(0,MAX_APPS);
@@ -1357,7 +1429,16 @@ function applyCfg(){
   if(!['dark','light','glass'].includes(S.theme))S.theme='dark';
   document.documentElement.dataset.theme=S.theme;
   island.classList.toggle('music',!!S.music.playing);island.classList.toggle('wave',!!(S.liquid&&S.music.playing));
+  fitIsland();
 }
+function fitIsland(){
+  const w=Math.min(S.w,innerWidth*.96/S.scale);
+  island.classList.toggle('narrow',w<=820);
+  const nav=$('#tabs');nav.classList.remove('compact');
+  const need=[...nav.children].filter(e=>!e.classList.contains('sp')).reduce((a,e)=>a+e.offsetWidth+4,24);
+  nav.classList.toggle('compact',need>w-2);
+}
+addEventListener('resize',()=>fitIsland());
 function shiftColor(hex,amt){
   const n=parseInt(hex.slice(1),16),r=clamp((n>>16)+amt,0,255),g=clamp(((n>>8)&255)+amt,0,255),b=clamp((n&255)+amt,0,255);
   return '#'+((1<<24)+(r<<16)+(g<<8)+b).toString(16).slice(1);
@@ -1793,6 +1874,18 @@ function openWebSearch(){
 }
 
 $('#sysToChat').onclick=()=>{expand('chat');$('#aiInput').value=`Разбери нагрузку моего ПК: CPU ${S.sys.cpu}%, RAM ${S.sys.ram}%.`;};
+$('#memClean').onclick=async()=>{
+  if(!API||!API.memClean)return toast('Очистка памяти работает в приложении');
+  const b=$('#memClean');
+  b.disabled=true;b.textContent='Очищаю…';
+  const r=await API.memClean().catch(()=>null);
+  b.disabled=false;b.textContent='Очистить память и CPU';
+  if(!r)return toast('Не удалось очистить память');
+  S.sys.ram=r.ram;$('#sRam').textContent=r.ram+'%';
+  const mem=!r.memOk?'Память: очистить не удалось':r.freedMb>0?'Освобождено '+(r.freedMb>=1024?(r.freedMb/1024).toFixed(1)+' ГБ':r.freedMb+' МБ'):'Память: заметно не изменилась';
+  const c=r.calmed||[];
+  toast(mem+' · '+(c.length?'CPU: приглушены '+c.slice(0,2).join(', ')+(c.length>2?' и ещё '+(c.length-2):'')+' на 5 мин':r.cpuSkipped?'CPU: не тронут, не удалось подстраховать откат':'CPU: фоновой нагрузки нет'));
+};
 
 
 /* ---------- универсальный музыкальный слой ---------- */
@@ -3435,8 +3528,8 @@ async function getJson(url){
 }
 async function fetchWeather(lat,lon,city,slug){
   const explicit=lat!==undefined;
-  if(explicit){try{localStorage.setItem(WLOC,JSON.stringify({lat,lon,city}));}catch(e){}S.weather.city=city;S.weather.desc='Загрузка…';renderWeather();}
-  else{const l=wLoc();lat=l.lat;lon=l.lon;city=l.city;}
+  if(explicit){try{localStorage.setItem(WLOC,JSON.stringify({lat,lon,city}));}catch(e){}if(city!==S.weather.city){S.weather.ok=false;S.weather.hourly=[];S.weather.daily=[];}S.weather.city=city;S.weather.desc='Загрузка…';renderWeather();}
+  else{const l=wLoc();lat=l.lat;lon=l.lon;city=l.city;if(!S.weather.ok)S.weather.city=city;}
   const my=++wxReq;
   try{
     const u=`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,relative_humidity_2m,apparent_temperature,precipitation,weather_code,wind_speed_10m,wind_direction_10m,pressure_msl&hourly=temperature_2m,weather_code,precipitation_probability&daily=weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset,uv_index_max,precipitation_sum,precipitation_probability_max,wind_speed_10m_max&wind_speed_unit=ms&forecast_days=7&timezone=auto`;
@@ -3448,7 +3541,7 @@ async function fetchWeather(lat,lon,city,slug){
     const hourly=h.time.slice(i0,i0+14).map((t,k)=>({time:t.slice(11,16),temp:Math.round(h.temperature_2m[i0+k]),icon:(WMO[h.weather_code[i0+k]]||['','🌡️'])[1],pop:h.precipitation_probability?h.precipitation_probability[i0+k]:null}));
     const DN=['Вс','Пн','Вт','Ср','Чт','Пт','Сб'];
     const daily=d.time.map((t,k)=>{const dt=new Date(t+'T12:00');return {name:k===0?'Сегодня':k===1?'Завтра':DN[dt.getDay()]+' '+dt.getDate(),icon:(WMO[d.weather_code[k]]||['','🌡️'])[1],min:Math.round(d.temperature_2m_min[k]),max:Math.round(d.temperature_2m_max[k]),pop:d.precipitation_probability_max?d.precipitation_probability_max[k]:null,rain:d.precipitation_sum[k]};});
-    S.weather={city,temp:Math.round(c.temperature_2m),desc,icon,feels:Math.round(c.apparent_temperature),min:Math.round(d.temperature_2m_min[0]),max:Math.round(d.temperature_2m_max[0]),humidity:c.relative_humidity_2m,wind:Math.round(c.wind_speed_10m),dir:c.wind_direction_10m,pressure:Math.round(c.pressure_msl*.750062),uv:Math.round(d.uv_index_max[0]),rain:d.precipitation_sum[0],dew:Math.round(c.temperature_2m-((100-c.relative_humidity_2m)/5)),sunrise:new Date(d.sunrise[0]).toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'}),sunset:new Date(d.sunset[0]).toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'}),hourly,daily};
+    S.weather={ok:true,city,temp:Math.round(c.temperature_2m),desc,icon,feels:Math.round(c.apparent_temperature),min:Math.round(d.temperature_2m_min[0]),max:Math.round(d.temperature_2m_max[0]),humidity:c.relative_humidity_2m,wind:Math.round(c.wind_speed_10m),dir:c.wind_direction_10m,pressure:Math.round(c.pressure_msl*.750062),uv:Math.round(d.uv_index_max[0]),rain:d.precipitation_sum[0],dew:Math.round(c.temperature_2m-((100-c.relative_humidity_2m)/5)),sunrise:new Date(d.sunrise[0]).toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'}),sunset:new Date(d.sunset[0]).toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'}),hourly,daily};
     wxUpdated=Date.now();
     try{localStorage.setItem(WLOC,JSON.stringify(Object.assign(wLoc(),{lat,lon,city})));}catch(e){}
     renderWeather();renderPill();
@@ -3463,6 +3556,14 @@ clearInterval(wxTimer);wxTimer=setInterval(()=>fetchWeather(),10*60*1000);
 function wxFresh(){if(Date.now()-wxUpdated>5*60*1000)fetchWeather();}
 function renderWeather(){
   const w=S.weather;
+  $('#wWindArrow').style.visibility=w.ok?'':'hidden';
+  if(!w.ok){   /* данных нет: прочерки вместо выдуманных нулей */
+    $('#wCity').textContent=w.city;$('#wDesc').textContent=w.desc;
+    for(const id of ['wTemp','wWind','wHum','wPress','wRain','wUv'])$('#'+id).textContent='—';
+    for(const id of ['wSub','wSummary','wWindDir','wDew','wUvText','wHourly','wDaily'])$('#'+id).textContent='';
+    for(const id of ['wHumBar','wPressBar','wUvBar'])$('#'+id).style.width='0';
+    $('#wSun').textContent='↑ — · ↓ —';$('#wSrc').textContent='Open-Meteo';return;
+  }
   $('#wCity').textContent=w.city;$('#wTemp').textContent=w.temp+'°';$('#wDesc').textContent=w.desc;$('#wSub').textContent=`Ощущается как ${w.feels}° · сегодня ${w.min}…${w.max}°`;
   $('#wSummary').textContent=w.rain>0?'Возможны осадки':'Сутки без осадков';
   $('#wHourly').innerHTML=w.hourly.map(h=>`<div class="hour"><div>${h.time}</div><span class="em">${h.icon}</span><b>${h.temp}°</b>${h.pop!=null&&h.pop>0?`<div class="pop">💧${h.pop}%</div>`:''}</div>`).join('');
@@ -3814,8 +3915,8 @@ function askText(title,def=''){
 /* ---------- командная строка ---------- */
 const COMMANDS=[
   ['🏠','Главная',()=>expand('home')],['📋','Буфер обмена',()=>expand('clipboard')],
-  ['🔤','Текст',()=>expand('text')],['💬','Claude',()=>expand('chat')],
-  ['📝','Заметки',()=>expand('notes')],['🌤️','Погода',()=>expand('weather')],
+  ['🔤','Текст',()=>expand('text')],['💬','Чат с AI',()=>expand('chat')],
+  ['📝','Заметки',()=>expand('notes')],['🌤️','Погода',()=>expand('weather')],['📡','Эхо',()=>expand('echo')],
   ['🎛️','Управление',()=>expand('control')],['⚙️','Настройки',()=>expand('settings')],
   ['⌗','Скриншот области',()=>startShot()],['🔤','Текст с экрана (OCR)',()=>startShot('ocr')],['🔳','Сканировать QR с экрана',()=>scanQR()],
   ['🔒','Заблокировать ПК',()=>API?.power('lock')],['🌙','Сон',()=>API?.power('sleep')],
@@ -4090,7 +4191,7 @@ function loop(t){
   if(on?t-lastDraw<15:t-lastDraw<900)return;   /* до 60+ кадров в секунду */
   lastDraw=t;
   const d=new Date();if(!island.classList.contains('recording')){const tm=d.toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'});if(tm!==lastTime){lastTime=tm;$('#pillTime').textContent=tm;}}
-  const wt=S.weather.icon+' '+S.weather.temp+'°';if(wt!==lastW){lastW=wt;$('#pillWeather').textContent=wt;}
+  const wt=S.weather.icon+' '+(S.weather.ok?S.weather.temp+'°':'—');if(wt!==lastW){lastW=wt;$('#pillWeather').textContent=wt;}
   island.classList.toggle('wave',!!(S.liquid&&on));
   drawLiquid(t);
   if(on&&!S.liquid){const f0=getFreq();if(f0)peakUpd(f0);}   /* масштаб полос не должен зависеть от переключателя «жидкая волна» */
@@ -4327,5 +4428,8 @@ if(API){
   if(S.tg.token)tg('getMe').then(me=>{S.tg.me=me;startTG();}).catch(()=>{});
 }
 </script>
+<script src="vendor/trystero.js"></script>
+<script src="echo-config.js"></script>
+<script src="messenger.js"></script>
 </body>
 </html>
