@@ -3888,6 +3888,7 @@ $('#swPin').onclick=()=>{S.pinned=!S.pinned;$('#btnPin').classList.toggle('on',S
 $('#swAutostart').onclick=async()=>{if(!API)return;const v=await API.autostartGet();await API.autostartSet(!v);$('#swAutostart').classList.toggle('on',!v);};
 $('#wipe').onclick=async()=>{
   if(!confirm('Стереть все данные острова? Обход блокировок и VPN будут выключены.'))return;
+  try{await window.nxClearMedia?.()}catch{toast('Не удалось удалить вложения. Закройте другие окна и повторите.');return}
   wiping=true;clearTimeout(nbTimer);clearTimeout(noteTimer);
   if(API){
     for(const f of [API.bpStop,API.tgStop,API.vpnDisconnect,API.soundClear,API.stateWipe]){try{if(f)await f();}catch(e){}}
@@ -4432,6 +4433,8 @@ if(API){
 <script src="echo-config.js"></script>
 <script src="mail.js"></script>
 <script src="voice.js"></script>
+<script src="identity.js"></script>
+<script src="offline.js"></script>
 <script src="messenger.js"></script>
 <script src="friends.js"></script>
 <script src="bpauto.js"></script>

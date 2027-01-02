@@ -19,16 +19,10 @@ const enc=new TextEncoder(),ALG={name:'ECDSA',namedCurve:'P-256'},SIG={name:'ECD
 const b64=b=>btoa(String.fromCharCode(...new Uint8Array(b))),un=x=>Uint8Array.from(atob(x),c=>c.charCodeAt(0));
 const hex=async x=>[...new Uint8Array(await crypto.subtle.digest('SHA-256',enc.encode(x)))].map(v=>v.toString(16).padStart(2,'0')).join('');
 let keys,pk,tag='';
-const ready=(async()=>{
-  const db=await new Promise((ok,no)=>{const o=indexedDB.open('nexora-id',1);o.onupgradeneeded=()=>o.result.createObjectStore('k');o.onsuccess=()=>ok(o.result);o.onerror=no;});
-  const req=(mode,f)=>new Promise((ok,no)=>{const o=f(db.transaction('k',mode).objectStore('k'));o.onsuccess=()=>ok(o.result);o.onerror=no;});
-  keys=await req('readonly',x=>x.get(1));
-  if(!keys){keys=await crypto.subtle.generateKey(ALG,false,['sign','verify']);await req('readwrite',x=>x.put(keys,1));}
-  pk=b64(await crypto.subtle.exportKey('raw',keys.publicKey));tag=(await hex(pk)).slice(0,10);
-})();
-const sign=async a=>b64(await crypto.subtle.sign(SIG,keys.privateKey,enc.encode(JSON.stringify(a))));
+const ready=nxID.ready.then(async id=>{pk=id.pk;tag=(await hex(pk)).slice(0,10)});
+const sign=a=>nxID.sign(JSON.stringify(a));
 const full=async(n,k)=>String(n).replace(/#/g,'').slice(0,20)+'#'+(await hex(k)).slice(0,10);
-async function check(k,sig,a){try{return await crypto.subtle.verify(SIG,await crypto.subtle.importKey('raw',un(k),ALG,false,['verify']),un(sig),enc.encode(JSON.stringify(a)));}catch{return false;}}
+const check=(k,sig,a)=>nxID.verify(k,sig,JSON.stringify(a));
 /* Формат с этой версии не меняется: подписывается строка b целиком, новые поля старые версии пропускают */
 const REG=window.ECHO_REGISTRY||{},owners=new Map(),clean=n=>String(n).replace(/#/g,'').slice(0,20);
 let mine='',wide=false,wideTimer,pinnedBefore=false;
@@ -86,7 +80,19 @@ testName.style.overflowWrap='anywhere';
 testTrack.style.cssText='height:6px;margin:5px 0;border-radius:9px;background:var(--card2);overflow:hidden';
 testLevel.style.cssText='display:block;height:100%;width:0;background:var(--green)';
 testTrack.append(testLevel);testBox.append(testName,testTrack,testHint,testNote);
-const applyMute=()=>sending.forEach(s=>{s.getAudioTracks()[0].enabled=!(muted||test);});
+let privateCall=false,ptt=false,held=false,deaf=false;
+window.nxPrivate=v=>{privateCall=v;applyMute();if(v)screen?.getAudioTracks().forEach(t=>t.enabled=false)};
+window.nxVoiceAllowed=()=>!ptt||held;
+window.nxDeaf=()=>deaf;
+addEventListener('keydown',e=>{
+ if(e.repeat)return;
+ if(e.code==='F8'){if(privateCall)window.nxToggleCall?.();else{muted=!muted;applyMute();render()}}
+ if(e.code==='F9'){deaf=!deaf;toast(deaf?'Звук выключен':'Звук включён')}
+ if(e.code==='F7'){ptt=!ptt;held=false;applyMute();toast(ptt?'Рация: держите F6':'Рация выключена')}
+ if(e.code==='F6')held=true;
+});
+addEventListener('keyup',e=>{if(e.code==='F6'){held=false;applyMute()}});addEventListener('blur',()=>{held=false;applyMute()});
+const applyMute=()=>sending.forEach(s=>{s.getAudioTracks()[0].enabled=!(privateCall||muted||test||(ptt&&!held));});
 async function startTest(){
   if(asking)return;
   const t=test={},r=room,pinned=S.pinned;
@@ -97,7 +103,7 @@ async function startTest(){
     s=await navigator.mediaDevices.getUserMedia({audio:{...(micSel.value?{deviceId:{exact:micSel.value}}:{}),echoCancellation:false,noiseSuppression:true,autoGainControl:true}});
   }catch{stopTest();toast('Не удалось открыть микрофон. Проверьте настройки конфиденциальности Windows');return;}
   finally{S.pinned=pinned;asking=false;}
-  if(test!==t||room!==r||!seen()){s.getTracks().forEach(x=>x.stop());if(test===t)stopTest();return;}
+  if(test!==t||room!==r||!S.expanded||S.tab!=='echo'){s.getTracks().forEach(x=>x.stop());if(test===t)stopTest();return;}
   t.stream=s;S.micTest=true;dot.hidden=false;
   testName.textContent='Слышите: '+(s.getAudioTracks()[0].label||'микрофон по умолчанию');
   s.getAudioTracks()[0].onended=()=>{if(test===t)stopTest();};
@@ -165,7 +171,7 @@ async function share(){
       video:{displaySurface:'monitor',frameRate:{ideal:60,max:60},width:{max:1920},height:{max:1080}},
       audio:{restrictOwnAudio:true,echoCancellation:false,noiseSuppression:false,autoGainControl:false},systemAudio:'include'});
     if(room!==r||screen){x.getTracks().forEach(t=>t.stop());return;}
-    screen=x;
+    screen=x;if(privateCall)x.getAudioTracks().forEach(t=>t.enabled=false);
     if(window.screen.isExtended)toast('Несколько мониторов: обычное управление точно только на основном');
   }catch(e){toast(e?.name==='NotAllowedError'?'Демонстрация экрана отменена':'Не удалось показать экран: '+(e?.message||e));return;}finally{S.pinned=pinned;}
   screen.getVideoTracks()[0].onended=unshare;
@@ -343,7 +349,7 @@ const fresh=new Map(), typers=new Map();
 let offline=false;
 let typing, image, lastTyped=0;
 const me=()=>({name:nick,voice:!!mic});
-const seen=()=>S.expanded&&S.tab==='echo';
+const seen=()=>S.expanded&&S.tab==='echo'&&!page.matches('.frm,.cfg')&&!document.hidden;
 const label=$('.tab[data-tab="echo"] span:last-child');
 const badge=()=>{const n=[...fresh.values()].reduce((a,b)=>a+b,0);label.textContent=n?'Хаб · '+n:'Хаб';};
 
@@ -359,9 +365,11 @@ function addChannel(s){
   return channels.has(n)?n:'';
 }
 function addMsg(m){
-  if(!m||typeof m.id!=='string'||typeof m.text!=='string'||!Number.isFinite(m.t)||msgs.has(m.id))return null;
+  if(!m||typeof m.id!=='string'||typeof m.text!=='string'||!Number.isFinite(m.t))return null;
+  const prev=msgs.get(m.id);
+  if(prev&&(prev.pk!==m.pk||prev.ch!==m.ch||prev.t!==m.t||prev.deleted||!Number.isSafeInteger(m.rev)||m.rev<=(prev.rev||0)))return null;
   const ch=addChannel(m.ch);if(!ch)return null;
-  const v={id:m.id,ch,name:String(m.name).slice(0,31),pk:m.pk,sig:m.sig,h:m.h,b:m.b,text:m.text.slice(0,2000),t:m.t,fn:typeof m.fn==='string'?m.fn.slice(0,120):undefined,re:m.re?{name:String(m.re.name).slice(0,31),text:String(m.re.text).slice(0,80)}:undefined};
+  const v={rev:m.rev,deleted:!!m.deleted,id:m.id,ch,name:String(m.name).slice(0,31),pk:m.pk,sig:m.sig,h:m.h,b:m.b,text:m.text.slice(0,2000),t:m.t,fn:typeof m.fn==='string'?m.fn.slice(0,120):undefined,re:m.re?{name:String(m.re.name).slice(0,31),text:String(m.re.text).slice(0,80)}:undefined};
   msgs.set(v.id,v);return v;
 }
 function el(tag,text,cls){const e=document.createElement(tag);e.textContent=text;if(cls)e.className=cls;return e;}
@@ -370,6 +378,7 @@ function addImage(raw){
   if(typeof u!=='string'||u.length>700000||!u.startsWith('data:image/jpeg;base64,'))return null;
   const m=addMsg({...raw,text:'🖼 Картинка'});if(m)m.img=u;return m;
 }
+window.nxRich=rich;
 function rich(text){
   const d=el('div','');
   d.append(...text.split(/(https?:\/\/[^\s<>"]+)/g).map((p,i)=>{
@@ -390,7 +399,7 @@ setInterval(showTyping,1000);
 function incoming(m){
   save();
   if(!seen()||m.ch!==current){fresh.set(m.ch,(fresh.get(m.ch)||0)+1);badge();}
-  if(!seen())toast(m.name+': '+m.text.slice(0,60),{label:'Открыть',fn:()=>{current=m.ch;expand('echo');render(true);}});
+  if(!seen()||m.ch!==current)window.nxNotice(m.name+': '+m.text.slice(0,60),{label:'Открыть',fn:()=>{window.nxShowRoom?.();current=m.ch;expand('echo');render(true);}});
   render();
 }
 function render(jump){
@@ -411,6 +420,14 @@ function render(jump){
   log.replaceChildren(...list.flatMap(m=>{
     const d=el('div','','nx-msg');
     d.append(el('b',m.name),el('small',new Date(m.t).toLocaleTimeString('ru',{hour:'2-digit',minute:'2-digit'})),...(m.re?[el('div',m.re.name+': '+m.re.text,'nx-quote')]:[]),body(m,log,stick),Object.assign(el('button','Ответить','nx-re'),{onclick:()=>setReply(m)}));
+    if(m.pk===pk&&!m.deleted){
+      const revise=async(text,deleted)=>{
+        const r=room,v=await stamp({id:m.id,ch:m.ch,t:m.t,text,deleted,rev:(m.rev||0)+1,re:deleted?undefined:m.re});
+        if(room!==r||!addMsg(v))return;chat.send(v);save();render();
+      };
+      if(!m.img&&!m.fn)d.append(Object.assign(el('button','Править','nx-re'),{onclick:()=>window.nxEdit(m.text,t=>revise(t,false))}));
+      d.append(Object.assign(el('button','Удалить','nx-re'),{onclick:()=>window.nxConfirm('Удалить сообщение?',()=>revise('Удалено',true))}));
+    }
     const f=m.pk===pk?nxV.prof():profs[m.pk]||{},face=nxV.ava(m.name,f.a,22);face.title=f.d||'';d.prepend(face);
     const dt=new Date(m.t).toLocaleDateString('ru',{day:'numeric',month:'long'});
     if(dt===day)return [d];
@@ -452,7 +469,7 @@ async function measure(){
 function link(id){
   if(!mic||peers.get(id)?.voice!==vrSel.value)return unlink(id);
   if(sending.has(id))return;
-  const s=mic.clone();s.getAudioTracks()[0].enabled=!(muted||test);
+  const s=mic.clone();s.getAudioTracks()[0].enabled=!(privateCall||muted||test||(ptt&&!held));
   sending.set(id,s);room.addStream(s,{target:id});
 }
 function unsend(id){
@@ -504,6 +521,7 @@ async function join(raw){
   await leave();
   if(room)return;
   code=c;
+  store.set(':savedRooms',[c,...(store.get(':savedRooms')||[]).filter(x=>x!==c)].slice(0,40));window.nxRooms?.();
   let saved=store.get(':'+c);
   let old;
   try{old=await T.core.invoke('echo_join',{code:c});}
@@ -644,7 +662,7 @@ function setWide(on){
 }
 addEventListener('keydown',e=>{if(e.key==='Escape'&&e.target!==video)setWide(false);},true);
 new MutationObserver(()=>{if(!page.classList.contains('on')||!S.expanded)setWide(false);}).observe(page,{attributes:true,attributeFilter:['class']});
-const shown=()=>{hold();if(test&&!seen())stopTest();if(seen()&&fresh.has(current))render(true);};
+const shown=()=>{hold();if(test&&(!S.expanded||S.tab!=='echo'))stopTest();if(seen()&&fresh.has(current))render(true);};
 new MutationObserver(shown).observe(island,{attributes:true,attributeFilter:['class']});
 new MutationObserver(()=>{shown();if(seen())q('Msgs').scrollTop=q('Msgs').scrollHeight;}).observe(page,{attributes:true,attributeFilter:['class']});
 
@@ -726,13 +744,15 @@ addEventListener('keydown',e=>{
   else if(S.chatHold&&!island.classList.contains('full')){S.chatHold=false;collapse();}
 },true);
 page.appendChild(el('style','.nx-quote{border-left:3px solid var(--green);padding-left:8px;opacity:.65}.nx-re{border:0;background:none;color:inherit;opacity:0;cursor:pointer}.nx-msg:hover .nx-re,.nx-re:focus{opacity:.7}.nx-msg audio{display:block;height:34px}'));
-window.nxOpenRoom=join;
+window.nxOpenRoom=join;window.nxRefresh=()=>render(true);
+window.nxActiveRoom=()=>room?code:'';
+window.nxVoices=()=>[...peers.values()].filter(p=>p.voice).map(p=>p.name).join(', ');
 window.nxAudioUI=[micSel,outSel,testBtn,testBox];window.nxStopTest=stopTest;
 window.nxShareProfile=()=>{if(room){sayHello();render();}};
 setInterval(()=>{
   const open=nxV.open(mic);
-  sending.forEach(s=>s.getAudioTracks()[0].enabled=open&&!(muted||test));
-  audios.forEach((a,id)=>{const p=peers.get(id);if(p)nxV.apply(a,p.name);});
+  sending.forEach(s=>s.getAudioTracks()[0].enabled=open&&!(privateCall||muted||test||(ptt&&!held)));
+  audios.forEach((a,id)=>{const p=peers.get(id);if(p)nxV.apply(a,p.name);if(deaf)a.muted=true;});
   for(const d of q('People').children){const s=d.dataset.id==='me'?(open&&!muted&&mic):audios.get(d.dataset.id)?.srcObject;d.style.color=s&&nxV.level(s)>-50?'var(--green)':'';}
 },100);
 measure();
@@ -747,7 +767,7 @@ setInterval(()=>{
     const buf=new Float32Array(1024);an.getFloatTimeDomainData(buf);
     if(Math.sqrt(buf.reduce((n,v)=>n+v*v,0)/1024)>.006)quietUntil=Date.now()+450;
   }
-  t.enabled=Date.now()>quietUntil;
+  t.enabled=!privateCall&&Date.now()>quietUntil;
 },40);
 render();
 T.core.invoke('echo_last').then(k=>{
