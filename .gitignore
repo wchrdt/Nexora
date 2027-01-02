@@ -6,3 +6,10 @@ build_log.txt
 # приватный ключ подписи обновлений НИКОГДА не коммитить
 *.key
 nexora-updater.key
+
+# бинарники, которые подкладывает сборка, и архивы
+xray/*
+!xray/README.txt
+zapret/*
+!zapret/README.txt
+*.zip

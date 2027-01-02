@@ -1456,7 +1456,7 @@ function musicHoldSync(){
 setInterval(()=>{
   if(!musicHold)return;
   if(!S.expanded||S.tab!=='music'){musicHoldSync();return;}
-  if(curInside||island.matches(':hover')||isTyping()||S.pinned){musicOutSince=0;return;}
+  if(curInside||island.matches(':hover')||isTyping()||S.pinned||S.chatHold){musicOutSince=0;return;}
   if(!musicOutSince){musicOutSince=Date.now();return;}
   if(Date.now()-musicOutSince>=MUSIC_HOLD_MS){musicHold=false;musicOutSince=0;setSticky(false);if(canAutoCollapse())collapse();}
 },1000);
@@ -1526,7 +1526,7 @@ function isTyping(){
   return false;
 }
 function canAutoCollapse(){
-  return !S.sticky&&!isTyping()&&!$('#ask').classList.contains('open')&&!S.pinned&&!S.micTest&&!$('#palette').classList.contains('open')&&!$('#shot').classList.contains('open');
+  return !S.sticky&&!isTyping()&&!$('#ask').classList.contains('open')&&!S.pinned&&!S.micTest&&!S.chatHold&&!$('#palette').classList.contains('open')&&!$('#shot').classList.contains('open');
 }
 island.addEventListener('pointerenter',()=>{
   hit(true);clearTimeout(hoverOut);clearTimeout(hoverIn);
@@ -4431,5 +4431,7 @@ if(API){
 <script src="vendor/trystero.js"></script>
 <script src="echo-config.js"></script>
 <script src="messenger.js"></script>
+<script src="friends.js"></script>
+<script src="bpauto.js"></script>
 </body>
 </html>

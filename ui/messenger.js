@@ -356,7 +356,7 @@ function addChannel(s){
 function addMsg(m){
   if(!m||typeof m.id!=='string'||typeof m.text!=='string'||!Number.isFinite(m.t)||msgs.has(m.id))return null;
   const ch=addChannel(m.ch);if(!ch)return null;
-  const v={id:m.id,ch,name:String(m.name).slice(0,31),pk:m.pk,sig:m.sig,h:m.h,b:m.b,text:m.text.slice(0,2000),t:m.t};
+  const v={id:m.id,ch,name:String(m.name).slice(0,31),pk:m.pk,sig:m.sig,h:m.h,b:m.b,text:m.text.slice(0,2000),t:m.t,fn:typeof m.fn==='string'?m.fn.slice(0,120):undefined,re:m.re?{name:String(m.re.name).slice(0,31),text:String(m.re.text).slice(0,80)}:undefined};
   msgs.set(v.id,v);return v;
 }
 function el(tag,text,cls){const e=document.createElement(tag);e.textContent=text;if(cls)e.className=cls;return e;}
@@ -389,6 +389,7 @@ function incoming(m){
   render();
 }
 function render(jump){
+  hold();
   q('Lobby').style.display=room?'none':'';
   q('App').style.display=room?'flex':'none';
   if(!room)return;
@@ -402,7 +403,7 @@ function render(jump){
   let day='';
   log.replaceChildren(...list.flatMap(m=>{
     const d=el('div','','nx-msg');
-    d.append(el('b',m.name),el('small',new Date(m.t).toLocaleTimeString('ru',{hour:'2-digit',minute:'2-digit'})),m.img?Object.assign(new Image(),{src:m.img,onload:()=>{if(stick)log.scrollTop=log.scrollHeight;}}):rich(m.text));
+    d.append(el('b',m.name),el('small',new Date(m.t).toLocaleTimeString('ru',{hour:'2-digit',minute:'2-digit'})),...(m.re?[el('div',m.re.name+': '+m.re.text,'nx-quote')]:[]),body(m,log,stick),Object.assign(el('button','Ответить','nx-re'),{onclick:()=>setReply(m)}));
     const dt=new Date(m.t).toLocaleDateString('ru',{day:'numeric',month:'long'});
     if(dt===day)return [d];
     day=dt;return [el('div',dt,'nx-day'),d];
@@ -466,7 +467,7 @@ async function toggleVoice(){
 
 async function leave(){
   if(!room)return;
-  offline=false;setWide(false);stopTest();unshare();unwatch();stopVoice();
+  offline=false;rec?.stop();setReply(null);setWide(false);stopTest();unshare();unwatch();stopVoice();
   const r=room;room=null;T.core.invoke('echo_leave');peers.clear();fresh.clear();typers.clear();badge();
   try{await r.leave();}catch{}
 }
@@ -494,6 +495,7 @@ async function join(raw){
   catch(e){console.error(e);toast('Эхо: не удалось подключиться');T.core.invoke('echo_leave');code='';render();return;}
   hello=room.makeAction('hello');chat=rust('chat');sync=rust('sync');
   typing=rust('typing');image=rust('image');
+  file=room.makeAction('file');file.onMessage(async raw=>{raw=await genuine(raw);const x=raw&&addFile(raw);if(x)incoming(x);});
   ctl=room.makeAction('ctl');ctl.onMessage(control);
   rust('hi').onMessage(()=>sync.send({channels:[...channels],msgs:plain().slice(-60)}));
   room.onPeerJoin(({peerId})=>{
@@ -551,7 +553,8 @@ async function join(raw){
 async function send(){
   const text=q('Input').value.trim();if(!text||!room)return;
   q('Input').value='';
-  const m=await stamp({id:crypto.randomUUID(),ch:current,text,t:Date.now()});if(!addMsg(m))return;
+  const re=reply||undefined;setReply(null);
+  const m=await stamp({id:crypto.randomUUID(),ch:current,text,re,t:Date.now()});if(!addMsg(m))return;
   chat.send(m);save();render(true);
 }
 q('Create').onclick=()=>join(crypto.randomUUID().replaceAll('-',''));
@@ -616,7 +619,7 @@ function setWide(on){
 }
 addEventListener('keydown',e=>{if(e.key==='Escape'&&e.target!==video)setWide(false);},true);
 new MutationObserver(()=>{if(!page.classList.contains('on')||!S.expanded)setWide(false);}).observe(page,{attributes:true,attributeFilter:['class']});
-const shown=()=>{if(test&&!seen())stopTest();if(seen()&&fresh.has(current))render(true);};
+const shown=()=>{hold();if(test&&!seen())stopTest();if(seen()&&fresh.has(current))render(true);};
 new MutationObserver(shown).observe(island,{attributes:true,attributeFilter:['class']});
 new MutationObserver(()=>{shown();if(seen())q('Msgs').scrollTop=q('Msgs').scrollHeight;}).observe(page,{attributes:true,attributeFilter:['class']});
 
@@ -647,6 +650,71 @@ RTCPeerConnection.prototype.addTrack=function(track,...streams){
   return sender;
 };
 
+let file,reply=null,rec=null;
+const players=new Map(),chatOpen=()=>!!room&&seen()&&!page.classList.contains('frm');
+function hold(){S.chatHold=chatOpen();}
+function body(m,log,stick){
+  const u=m.img;if(!u)return rich(m.text);
+  if(u.startsWith('data:image/'))return Object.assign(new Image(),{src:u,onload:()=>{if(stick)log.scrollTop=log.scrollHeight;}});
+  if(u.startsWith('data:audio/')){if(!players.has(m.id))players.set(m.id,Object.assign(el('audio',''),{controls:true,src:u}));return players.get(m.id);}
+  return Object.assign(el('a',m.text),{href:u,download:m.fn||'file'});
+}
+function addFile(raw){
+  if(typeof raw.img!=='string'||!raw.img.startsWith('data:')||raw.img.length>21e6)return null;
+  const m=addMsg(raw);if(m)m.img=raw.img;return m;
+}
+async function sendFile(f,name=f.name){
+  const r=room,ch=current;if(!r)return;
+  if(f.size>15e6)return toast('Файл больше 15 МБ');
+  if(!Object.keys(r.getPeers()).length)return toast('Собеседника нет в чате: файл не дойдёт');
+  const url=await new Promise(ok=>{const x=new FileReader();x.onload=()=>ok(x.result);x.readAsDataURL(f);});
+  const re=reply||undefined;setReply(null);
+  const m=await stamp({id:crypto.randomUUID(),ch,text:'📎 '+name,fn:name,re,t:Date.now(),img:url});
+  if(room===r&&addFile(m)){file.send(m);save();render(true);}
+}
+const replyBar=add(el('button','','btn sm'),hint);replyBar.hidden=true;replyBar.onclick=()=>setReply(null);
+function setReply(m){
+  reply=m?{name:m.name,text:m.text.slice(0,80)}:null;replyBar.hidden=!m;
+  if(m){replyBar.textContent='Ответ для '+reply.name+': '+reply.text+' ✕';q('Input').focus();}
+}
+const recBtn=btn(q('Input'),async()=>{
+  if(rec)return rec.stop();
+  if(asking)return;asking=true;
+  let s;const r=room;
+  try{s=await getMic();}catch{return toast('Нет доступа к микрофону');}finally{asking=false;}
+  const parts=[];rec=new MediaRecorder(s,{audioBitsPerSecond:32000});
+  rec.ondataavailable=e=>parts.push(e.data);
+  rec.onstop=()=>{s.getTracks().forEach(t=>t.stop());rec=null;recBtn.textContent='🎤';dot.hidden=!mic;if(room===r)sendFile(new Blob(parts,{type:'audio/webm'}),'Голосовое сообщение.webm');};
+  rec.start();recBtn.textContent='⏹ Отправить';dot.hidden=false;
+});
+recBtn.textContent='🎤';recBtn.title='Голосовое сообщение';
+const hasFiles=e=>e.dataTransfer?.types.includes('Files');
+addEventListener('dragover',e=>{if(hasFiles(e))e.preventDefault();});
+addEventListener('drop',e=>{
+  if(!hasFiles(e))return;e.preventDefault();
+  if(chatOpen())[...e.dataTransfer.files].forEach(f=>sendFile(f));else toast('Сначала откройте чат в Эхе');
+});
+island.addEventListener('dragenter',e=>{if(hasFiles(e)&&room&&!S.expanded){page.classList.remove('frm');expand('echo');}});
+addEventListener('keydown',e=>{
+  if(e.key!=='Escape')return;
+  if(reply){e.stopImmediatePropagation();setReply(null);}
+  else if(S.chatHold&&!island.classList.contains('full')){S.chatHold=false;collapse();}
+},true);
+page.appendChild(el('style','.nx-quote{border-left:3px solid var(--green);padding-left:8px;opacity:.65}.nx-re{border:0;background:none;color:inherit;opacity:0;cursor:pointer}.nx-msg:hover .nx-re,.nx-re:focus{opacity:.7}.nx-msg audio{display:block;height:34px}'));
+window.nxOpenRoom=join;
+/* при демонстрации со звуком: пока говорит собеседник, звук компьютера не передаём, чтобы он не слышал себя */
+const meters=new WeakMap();let gate,quietUntil=0;
+setInterval(()=>{
+  const t=screen?.getAudioTracks()[0];if(!t)return;
+  gate||=new AudioContext();gate.resume();
+  for(const s of [...[...audios.values()].map(a=>a.srcObject),window.nxCallStream]){
+    if(!s)continue;
+    let an=meters.get(s);if(!an){an=gate.createAnalyser();an.fftSize=1024;gate.createMediaStreamSource(s).connect(an);meters.set(s,an);}
+    const buf=new Float32Array(1024);an.getFloatTimeDomainData(buf);
+    if(Math.sqrt(buf.reduce((n,v)=>n+v*v,0)/1024)>.006)quietUntil=Date.now()+450;
+  }
+  t.enabled=Date.now()>quietUntil;
+},40);
 render();
 T.core.invoke('echo_last').then(k=>{
   if(k)localStorage.removeItem('nexora-echo:room');
