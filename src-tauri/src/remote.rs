@@ -1,4 +1,4 @@
-//! Ввод от собеседника (только после разрешения в «Эхо»). F12 у хозяина отключает.
+//! Ввод от собеседника (только после разрешения в «Хаб»). F12 у хозяина отключает.
 use std::sync::atomic::{AtomicU32, Ordering::SeqCst};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};

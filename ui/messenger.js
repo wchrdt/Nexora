@@ -1,4 +1,4 @@
-/* Эхо: чат идёт через Rust и MQTT (src-tauri/src/echo.rs); голос, демонстрация экрана и управление
+/* Хаб: чат идёт через Rust и MQTT (src-tauri/src/echo.rs); голос, демонстрация экрана и управление
    идут напрямую по WebRTC (Trystero). С веб-версией несовместимо. */
 (()=>{
 'use strict';
@@ -7,11 +7,14 @@ const store={
   get(k){try{return JSON.parse(localStorage.getItem('nexora-echo'+k));}catch{return null;}},
   set(k,v){try{localStorage.setItem('nexora-echo'+k,JSON.stringify(v));}catch{}}
 };
+const profs={};
 const peers=new Map(), sending=new Map(), audios=new Map();
 let room=null, code='', hello, chat, sync, channels=new Set(), msgs=new Map(), current='';
 let mic=null, muted=false, asking=false;
 let nick=store.get(':nick')||'Гость'+Math.floor(100+Math.random()*900);
 
+Object.assign(profs,store.get(':profiles'));
+const saveProf=(k,p)=>{delete profs[k];profs[k]=p;Object.keys(profs).slice(0,-30).forEach(x=>delete profs[x]);store.set(':profiles',profs);};
 const enc=new TextEncoder(),ALG={name:'ECDSA',namedCurve:'P-256'},SIG={name:'ECDSA',hash:'SHA-256'};
 const b64=b=>btoa(String.fromCharCode(...new Uint8Array(b))),un=x=>Uint8Array.from(atob(x),c=>c.charCodeAt(0));
 const hex=async x=>[...new Uint8Array(await crypto.subtle.digest('SHA-256',enc.encode(x)))].map(v=>v.toString(16).padStart(2,'0')).join('');
@@ -41,10 +44,10 @@ async function claim(n){
   try{
     const res=await reg('',{method:'POST',body:JSON.stringify({key:n.toLowerCase(),nick:n,pk})});
     if(res.ok){owners.set(n.toLowerCase(),pk);return true;}
-    if(res.status!==409){toast(res.status===400?'Ник: 3–20 букв одного алфавита, цифры или _':'Эхо: ошибка сервера ников');return false;}
+    if(res.status!==409){toast(res.status===400?'Ник: 3–20 букв одного алфавита, цифры или _':'Хаб: ошибка сервера ников');return false;}
     if(await owner(n)===pk)return true;
     toast('Этот ник уже занят');
-  }catch{toast('Эхо: сервер ников недоступен');}
+  }catch{toast('Хаб: сервер ников недоступен');}
   return false;
 }
 async function stamp(m){
@@ -63,7 +66,7 @@ const fp=d=>d?.sdp.match(/a=fingerprint:\S+ (\S+)/)?.[1];
 async function sayHello(only){
   for(const [id,pc] of Object.entries(room.getPeers())){
     if(only&&id!==only)continue;
-    hello.send({name:nick,voice:!!mic,pk,sig:await sign([fp(pc.localDescription),nick,!!mic])},{target:id});
+    hello.send({...nxV.prof(),name:nick,voice:mic?vrSel.value:false,pk,sig:await sign([fp(pc.localDescription),nick,mic?vrSel.value:false])},{target:id});
   }
 }
 
@@ -72,6 +75,8 @@ const add=(e,after)=>{after.after(e);return e;};
 const btn=(after,fn)=>{const b=add(el('button','','btn sm'),after);b.onclick=fn;return b;};
 const sel=()=>add(Object.assign(document.createElement('select'),{className:'inp'}),q('Mute'));
 const outSel=sel(),micSel=sel();
+const vrSel=sel();vrSel.append(...['Общая','Игры','Музыка','Тихая'].map(n=>new Option('Голосовая: '+n,n)));q('Mute').after(nxV.gate());
+vrSel.onchange=async()=>{if(room){await sayHello();peers.forEach((_,id)=>link(id));render();}};
 /* проверка микрофона: слышим себя в выбранных динамиках; в голосовой в это время ничего не уходит */
 let test=null;
 const testBtn=btn(outSel,()=>test?stopTest():startTest());
@@ -130,7 +135,7 @@ async function devices(){
   }
 }
 navigator.mediaDevices.ondevicechange=devices;devices();
-const getMic=()=>navigator.mediaDevices.getUserMedia({audio:micSel.value?{deviceId:{exact:micSel.value}}:true});
+const getMic=()=>navigator.mediaDevices.getUserMedia({audio:{noiseSuppression:true,echoCancellation:true,autoGainControl:true,...(micSel.value?{deviceId:{exact:micSel.value}}:{})}});
 /* меняем только то, что отправляем: входящий звук друзей не трогаем */
 async function switchMic(){
   const r=room,want=micSel.value;
@@ -322,15 +327,15 @@ video.oncontextmenu=e=>e.preventDefault();
 const latest=()=>[...msgs.values()].sort((a,b)=>a.t-b.t).slice(-300);
 /* картинки держим только в памяти: в историю и синхронизацию не кладём */
 const plain=()=>latest().map(({img,...m})=>m);
-const save=()=>T.core.invoke('echo_save',{text:JSON.stringify({channels:[...channels],msgs:plain()})});
+const save=()=>T.core.invoke('echo_save',{text:JSON.stringify({channels:[...channels],msgs:latest().map(m=>m.img?.length>3e6?{...m,img:undefined}:m)})});
 /* чат идёт через Rust (src-tauri/src/echo.rs); Trystero остался только для голоса */
 const T=window.__TAURI__, myId=crypto.randomUUID(), handlers={};
-const rust=k=>({send:d=>T.core.invoke('echo_send',{text:JSON.stringify({k,from:myId,d})}).then(ok=>{if(!ok&&k==='chat')toast('Эхо: сообщение не отправлено');}),onMessage:f=>{handlers[k]=f;}});
+const rust=k=>({send:d=>T.core.invoke('echo_send',{text:JSON.stringify({k,from:myId,d})}).then(ok=>{if(!ok&&k==='chat')toast('Хаб: сообщение не отправлено');}),onMessage:f=>{handlers[k]=f;}});
 T.event.listen('echo',({payload})=>{
   if(!room)return;
   if(!payload){offline=payload!==null;render();}
   if(payload===null){rust('hi').send(null);return;}
-  if(!payload){toast('Эхо: нет связи с сервером чата, переподключаюсь');return;}
+  if(!payload){toast('Хаб: нет связи с сервером чата, переподключаюсь');return;}
   let p;try{p=JSON.parse(payload);}catch{return;}
   if(p.from!==myId)handlers[p.k]?.(p.d,{peerId:p.from});
 });
@@ -340,7 +345,7 @@ let typing, image, lastTyped=0;
 const me=()=>({name:nick,voice:!!mic});
 const seen=()=>S.expanded&&S.tab==='echo';
 const label=$('.tab[data-tab="echo"] span:last-child');
-const badge=()=>{const n=[...fresh.values()].reduce((a,b)=>a+b,0);label.textContent=n?'Эхо · '+n:'Эхо';};
+const badge=()=>{const n=[...fresh.values()].reduce((a,b)=>a+b,0);label.textContent=n?'Хаб · '+n:'Хаб';};
 
 /* красная точка на острове, пока микрофон включён (видна и в свёрнутом виде) */
 const dot=document.createElement('i');
@@ -404,6 +409,7 @@ function render(jump){
   log.replaceChildren(...list.flatMap(m=>{
     const d=el('div','','nx-msg');
     d.append(el('b',m.name),el('small',new Date(m.t).toLocaleTimeString('ru',{hour:'2-digit',minute:'2-digit'})),...(m.re?[el('div',m.re.name+': '+m.re.text,'nx-quote')]:[]),body(m,log,stick),Object.assign(el('button','Ответить','nx-re'),{onclick:()=>setReply(m)}));
+    const f=m.pk===pk?nxV.prof():profs[m.pk]||{},face=nxV.ava(m.name,f.a,22);face.title=f.d||'';d.prepend(face);
     const dt=new Date(m.t).toLocaleDateString('ru',{day:'numeric',month:'long'});
     if(dt===day)return [d];
     day=dt;return [el('div',dt,'nx-day'),d];
@@ -411,7 +417,7 @@ function render(jump){
   if(!list.length)log.append(el('div','Тут пока тихо. Напишите первым или отправьте друзьям код комнаты.','nx-note'));
   if(stick)log.scrollTop=log.scrollHeight;
   showTyping();
-  q('People').replaceChildren(...[{name:mine+' (вы)',voice:!!mic},...peers.values()].map(p=>el('div',(p.voice?'🔊 ':'🟢 ')+p.name)));
+  people();
   q('Voice').textContent=mic?'Выйти из голосового':'🎙 Войти в голосовой';
   q('Voice').classList.toggle('pri',!!mic);
   q('Mute').style.display=mic?'':'none';
@@ -424,9 +430,27 @@ function render(jump){
   testBox.hidden=!test?.stream;testNote.hidden=!mic;
 }
 
+/* пинг: связь прямая, поэтому ваш пинг до собеседника равен его пингу до вас; у «(вы)» — средний по всем */
+const pings=new Map(), ms=v=>v!=null?' · '+v+' мс':'';
+window.nxPing=(r,id)=>Promise.race([r.ping(id),new Promise((_,no)=>setTimeout(no,4000))]).then(Math.round,()=>null);
+function people(){
+  const all=[...peers.keys()].map(id=>pings.get(id)).filter(v=>v!=null);
+  const own=all.length?Math.round(all.reduce((a,v)=>a+v,0)/all.length):null;
+  if(q('People').matches(':hover'))return;
+  q('People').replaceChildren(...[{name:mine+' (вы)',voice:mic?vrSel.value:false,ping:own},...[...peers].map(([id,p])=>({...p,id,ping:pings.get(id)}))].map(p=>{const d=el('div',(p.voice?'🔊 ':'🟢 ')+p.name+(p.voice?' ['+p.voice+']':'')+ms(p.ping));d.dataset.id=p.id||'me';const f=p.id?profs[p.pk]||{}:nxV.prof();d.prepend(nxV.ava(p.name,f.a,22));if(f.d)d.append(el('div',f.d,'muted'));if(p.id)d.append(nxV.controls(p.name));return d;}));
+}
+async function measure(){
+  const r=room;
+  if(r&&seen()){
+    await Promise.all([...peers.keys()].map(async id=>pings.set(id,await nxPing(r,id))));
+    if(room===r)people();
+  }
+  setTimeout(measure,2000);
+}
+
 /* голос отправляем только тем, кто тоже в голосовом */
 function link(id){
-  if(!mic||!peers.get(id)?.voice)return unlink(id);
+  if(!mic||peers.get(id)?.voice!==vrSel.value)return unlink(id);
   if(sending.has(id))return;
   const s=mic.clone();s.getAudioTracks()[0].enabled=!(muted||test);
   sending.set(id,s);room.addStream(s,{target:id});
@@ -468,7 +492,7 @@ async function toggleVoice(){
 async function leave(){
   if(!room)return;
   offline=false;rec?.stop();setReply(null);setWide(false);stopTest();unshare();unwatch();stopVoice();
-  const r=room;room=null;T.core.invoke('echo_leave');peers.clear();fresh.clear();typers.clear();badge();
+  const r=room;room=null;T.core.invoke('echo_leave');peers.clear();pings.clear();fresh.clear();typers.clear();badge();
   try{await r.leave();}catch{}
 }
 async function join(raw){
@@ -483,21 +507,21 @@ async function join(raw){
   let saved=store.get(':'+c);
   let old;
   try{old=await T.core.invoke('echo_join',{code:c});}
-  catch(e){console.error(e);toast('Эхо: чат не запустился');if(code===c){code='';render();}return;}
+  catch(e){console.error(e);toast('Хаб: чат не запустился');if(code===c){code='';render();}return;}
   /* повреждённая история не повод не пускать в комнату: чат уже запущен */
-  try{saved=JSON.parse(old)||saved;}catch(e){console.error(e);toast('Эхо: не удалось прочитать историю');}
+  try{saved=JSON.parse(old)||saved;}catch(e){console.error(e);toast('Хаб: не удалось прочитать историю');}
   if(room||code!==c)return;
   saved=saved||{};
   channels=new Set(saved.channels||['общий','игры']);
   msgs=new Map((saved.msgs||[]).map(m=>[m.id,m]));
   current=[...channels][0];
   try{room=Trystero.joinRoom({appId:'posidelki-github-v1',password:c},c);}
-  catch(e){console.error(e);toast('Эхо: не удалось подключиться');T.core.invoke('echo_leave');code='';render();return;}
+  catch(e){console.error(e);toast('Хаб: не удалось подключиться');T.core.invoke('echo_leave');code='';render();return;}
   hello=room.makeAction('hello');chat=rust('chat');sync=rust('sync');
   typing=rust('typing');image=rust('image');
   file=room.makeAction('file');file.onMessage(async raw=>{raw=await genuine(raw);const x=raw&&addFile(raw);if(x)incoming(x);});
   ctl=room.makeAction('ctl');ctl.onMessage(control);
-  rust('hi').onMessage(()=>sync.send({channels:[...channels],msgs:plain().slice(-60)}));
+  rust('hi').onMessage(()=>{const a=plain();for(let i=0;i<a.length;i+=50)sync.send({channels:[...channels],msgs:a.slice(i,i+50)});});
   room.onPeerJoin(({peerId})=>{
     if(!peers.has(peerId))peers.set(peerId,{name:'Гость',voice:false});
     sayHello(peerId);
@@ -505,7 +529,7 @@ async function join(raw){
     if(screen)room.addStream(screen,{target:peerId});
     render();
   });
-  room.onPeerLeave(({peerId})=>{if(peerId===boss)setBoss('');if(peerId===asker)asker='';if(peerId===watching)unwatch();peers.delete(peerId);typers.delete(peerId);unlink(peerId);render();});
+  room.onPeerLeave(({peerId})=>{if(peerId===boss)setBoss('');if(peerId===asker)asker='';if(peerId===watching)unwatch();peers.delete(peerId);pings.delete(peerId);typers.delete(peerId);unlink(peerId);render();});
   room.onPeerStream((stream,{peerId})=>{
     if(stream.getVideoTracks().length){watching=peerId;driving=false;video.srcObject=stream;video.hidden=false;video.muted=false;video.setSinkId(outSel.value).catch(()=>{});video.play().catch(()=>{video.muted=true;video.play().catch(()=>{});});
       /* минимальный буфер на приёме — меньше задержка */
@@ -515,7 +539,7 @@ async function join(raw){
     if(!mic)return;
     const a=new Audio();a.srcObject=stream;audios.set(peerId,a);if(outSel.value)a.setSinkId(outSel.value).catch(()=>{});a.play().catch(()=>{});
   });
-  room.onError(()=>toast('Эхо: с кем-то не удалось соединиться'));
+  room.onError(()=>toast('Хаб: с кем-то не удалось соединиться'));
   const latestHello=new Map();
   hello.onMessage(async(d,{peerId})=>{
     const n=(latestHello.get(peerId)||0)+1;latestHello.set(peerId,n);
@@ -524,7 +548,8 @@ async function join(raw){
     const name=await nameFor(d.name,d.pk);
     /* пока спрашивали сервер ников, человек мог выйти или прислать новое состояние */
     if(latestHello.get(peerId)!==n||!room?.getPeers()[peerId])return;
-    peers.set(peerId,{name,voice:!!d.voice});
+    saveProf(d.pk,nxV.clean(d.a,d.d));
+    peers.set(peerId,{name,pk:d.pk,voice:d.voice===true?'Общая':typeof d.voice==='string'?d.voice.slice(0,20):false});
     link(peerId);render();
   });
   chat.onMessage(async(raw,{peerId})=>{
@@ -692,9 +717,9 @@ const hasFiles=e=>e.dataTransfer?.types.includes('Files');
 addEventListener('dragover',e=>{if(hasFiles(e))e.preventDefault();});
 addEventListener('drop',e=>{
   if(!hasFiles(e))return;e.preventDefault();
-  if(chatOpen())[...e.dataTransfer.files].forEach(f=>sendFile(f));else toast('Сначала откройте чат в Эхе');
+  if(chatOpen())[...e.dataTransfer.files].forEach(f=>sendFile(f));else if(!window.nxDmDrop?.([...e.dataTransfer.files]))toast('Сначала откройте чат в Хабе');
 });
-island.addEventListener('dragenter',e=>{if(hasFiles(e)&&room&&!S.expanded){page.classList.remove('frm');expand('echo');}});
+island.addEventListener('dragenter',e=>{if(hasFiles(e)&&!S.expanded&&(window.nxDmOpen?.()||room)){if(!window.nxDmOpen?.())page.classList.remove('frm');expand('echo');}});
 addEventListener('keydown',e=>{
   if(e.key!=='Escape')return;
   if(reply){e.stopImmediatePropagation();setReply(null);}
@@ -702,6 +727,14 @@ addEventListener('keydown',e=>{
 },true);
 page.appendChild(el('style','.nx-quote{border-left:3px solid var(--green);padding-left:8px;opacity:.65}.nx-re{border:0;background:none;color:inherit;opacity:0;cursor:pointer}.nx-msg:hover .nx-re,.nx-re:focus{opacity:.7}.nx-msg audio{display:block;height:34px}'));
 window.nxOpenRoom=join;
+window.nxShareProfile=()=>{if(room){sayHello();render();}};
+setInterval(()=>{
+  const open=nxV.open(mic);
+  sending.forEach(s=>s.getAudioTracks()[0].enabled=open&&!(muted||test));
+  audios.forEach((a,id)=>{const p=peers.get(id);if(p)nxV.apply(a,p.name);});
+  for(const d of q('People').children){const s=d.dataset.id==='me'?(open&&!muted&&mic):audios.get(d.dataset.id)?.srcObject;d.style.color=s&&nxV.level(s)>-50?'var(--green)':'';}
+},100);
+measure();
 /* при демонстрации со звуком: пока говорит собеседник, звук компьютера не передаём, чтобы он не слышал себя */
 const meters=new WeakMap();let gate,quietUntil=0;
 setInterval(()=>{

@@ -1,4 +1,4 @@
-//! Эхо: текстовый чат на Rust. Сквозное шифрование кодом комнаты, доставка через MQTT поверх TLS.
+//! Хаб: текстовый чат на Rust. Сквозное шифрование кодом комнаты, доставка через MQTT поверх TLS.
 use chacha20poly1305::aead::{Aead, AeadCore, KeyInit, OsRng, Payload};
 use chacha20poly1305::{ChaCha20Poly1305, Nonce};
 use rumqttc::{AsyncClient, Event, MqttOptions, Packet, QoS, Transport};

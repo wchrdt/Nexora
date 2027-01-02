@@ -649,7 +649,7 @@ input[type=range]::-webkit-slider-thumb{appearance:none;width:14px;height:14px;b
 }
 #viz{contain:layout style}
 .island.expanded .pill *{animation-play-state:paused!important}
-/* Эхо */
+/* Хаб */
 .tab{padding:0 8px;gap:5px;white-space:nowrap}
 .tab[data-tab="settings"] span:last-child{display:none}
 #nxApp{display:none;gap:12px;height:100%}
@@ -737,7 +737,7 @@ html[data-theme="glass"] .island.expanded :is(.setting output,a){color:color-mix
         <button class="tab" data-tab="clipboard" title="Буфер"><span class="ico">📋</span><span>Буфер</span></button>
         <button class="tab" data-tab="text" title="Текст"><span class="ico">🔤</span><span>Текст</span></button>
         <button class="tab" data-tab="chat" title="Чат"><span class="ico">💬</span><span>Чат</span></button>
-        <button class="tab" data-tab="echo" title="Эхо"><span class="ico">📡</span><span>Эхо</span></button>
+        <button class="tab" data-tab="echo" title="Хаб"><span class="ico">📡</span><span>Хаб</span></button>
         <button class="tab" data-tab="music" title="Музыка"><span class="ico">🎵</span><span>Музыка</span></button>
         <button class="tab" data-tab="notes" title="Заметка"><span class="ico">📝</span><span>Заметка</span></button>
         <button class="tab" data-tab="weather" title="Погода"><span class="ico">🌤️</span><span>Погода</span></button>
@@ -932,10 +932,10 @@ html[data-theme="glass"] .island.expanded :is(.setting output,a){color:color-mix
           </div>
         </section>
 
-        <!-- ЭХО: мессенджер -->
+        <!-- ХАБ: мессенджер -->
         <section class="page" data-page="echo">
           <div class="card" id="nxLobby" style="max-width:430px;margin:60px auto">
-            <h3>Эхо: чат и голос для своих</h3>
+            <h3>Хаб: чат и голос для своих</h3>
             <div class="nx-note">Создайте комнату и отправьте код друзьям. Чат идёт зашифрованным (TLS и ключ из кода комнаты) через публичный сервер broker.emqx.io. В голосовом участники соединяются напрямую и могут узнать IP друг друга, поэтому давайте код только своим.</div>
             <button class="btn pri" id="nxCreate">Создать комнату</button>
             <div style="display:flex;gap:7px;margin-top:10px"><input class="inp" id="nxCode" placeholder="Код комнаты"><button class="btn" id="nxJoin">Войти</button></div>
@@ -1530,7 +1530,7 @@ function canAutoCollapse(){
 }
 island.addEventListener('pointerenter',()=>{
   hit(true);clearTimeout(hoverOut);clearTimeout(hoverIn);
-  if(!S.expanded&&!island.classList.contains('alert'))hoverIn=setTimeout(()=>expand(),120);
+  if(!S.expanded&&!island.classList.contains('alert')&&!island.classList.contains('ringing'))hoverIn=setTimeout(()=>expand(),120);
 });
 function scheduleCollapse(){
   clearTimeout(hoverIn);clearTimeout(hoverOut);
@@ -3916,7 +3916,7 @@ function askText(title,def=''){
 const COMMANDS=[
   ['🏠','Главная',()=>expand('home')],['📋','Буфер обмена',()=>expand('clipboard')],
   ['🔤','Текст',()=>expand('text')],['💬','Чат с AI',()=>expand('chat')],
-  ['📝','Заметки',()=>expand('notes')],['🌤️','Погода',()=>expand('weather')],['📡','Эхо',()=>expand('echo')],
+  ['📝','Заметки',()=>expand('notes')],['🌤️','Погода',()=>expand('weather')],['📡','Хаб',()=>expand('echo')],
   ['🎛️','Управление',()=>expand('control')],['⚙️','Настройки',()=>expand('settings')],
   ['⌗','Скриншот области',()=>startShot()],['🔤','Текст с экрана (OCR)',()=>startShot('ocr')],['🔳','Сканировать QR с экрана',()=>scanQR()],
   ['🔒','Заблокировать ПК',()=>API?.power('lock')],['🌙','Сон',()=>API?.power('sleep')],
@@ -4430,6 +4430,8 @@ if(API){
 </script>
 <script src="vendor/trystero.js"></script>
 <script src="echo-config.js"></script>
+<script src="mail.js"></script>
+<script src="voice.js"></script>
 <script src="messenger.js"></script>
 <script src="friends.js"></script>
 <script src="bpauto.js"></script>
