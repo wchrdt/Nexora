@@ -72,6 +72,52 @@ const add=(e,after)=>{after.after(e);return e;};
 const btn=(after,fn)=>{const b=add(el('button','','btn sm'),after);b.onclick=fn;return b;};
 const sel=()=>add(Object.assign(document.createElement('select'),{className:'inp'}),q('Mute'));
 const outSel=sel(),micSel=sel();
+/* проверка микрофона: слышим себя в выбранных динамиках; в голосовой в это время ничего не уходит */
+let test=null;
+const testBtn=btn(outSel,()=>test?stopTest():startTest());
+const testBox=add(el('div','','muted'),testBtn);testBox.hidden=true;
+const testName=el('div',''),testTrack=el('div',''),testLevel=el('i',''),testHint=el('div','Лучше в наушниках: из колонок может засвистеть.'),testNote=el('div','Друзья вас сейчас не слышат.');
+testName.style.overflowWrap='anywhere';
+testTrack.style.cssText='height:6px;margin:5px 0;border-radius:9px;background:var(--card2);overflow:hidden';
+testLevel.style.cssText='display:block;height:100%;width:0;background:var(--green)';
+testTrack.append(testLevel);testBox.append(testName,testTrack,testHint,testNote);
+const applyMute=()=>sending.forEach(s=>{s.getAudioTracks()[0].enabled=!(muted||test);});
+async function startTest(){
+  if(asking)return;
+  const t=test={},r=room,pinned=S.pinned;
+  applyMute();asking=true;S.pinned=true;hit(true);
+  let s;
+  try{
+    /* без эхоподавления: иначе оно вырезает ваш собственный голос из динамиков */
+    s=await navigator.mediaDevices.getUserMedia({audio:{...(micSel.value?{deviceId:{exact:micSel.value}}:{}),echoCancellation:false,noiseSuppression:true,autoGainControl:true}});
+  }catch{stopTest();toast('Не удалось открыть микрофон. Проверьте настройки конфиденциальности Windows');return;}
+  finally{S.pinned=pinned;asking=false;}
+  if(test!==t||room!==r||!seen()){s.getTracks().forEach(x=>x.stop());if(test===t)stopTest();return;}
+  t.stream=s;S.micTest=true;dot.hidden=false;
+  testName.textContent='Слышите: '+(s.getAudioTracks()[0].label||'микрофон по умолчанию');
+  s.getAudioTracks()[0].onended=()=>{if(test===t)stopTest();};
+  const a=t.player=new Audio();a.srcObject=s;
+  if(outSel.value)a.setSinkId(outSel.value).catch(()=>{});
+  a.play().catch(()=>{if(test===t){stopTest();toast('Не удалось воспроизвести звук');}});
+  t.ctx=new AudioContext();
+  const an=t.ctx.createAnalyser();an.fftSize=1024;t.ctx.createMediaStreamSource(s).connect(an);
+  const buf=new Float32Array(an.fftSize);
+  t.timer=setInterval(()=>{
+    an.getFloatTimeDomainData(buf);
+    const db=20*Math.log10(Math.sqrt(buf.reduce((n,v)=>n+v*v,0)/buf.length)||1e-5);
+    testLevel.style.width=Math.max(0,Math.min(100,(db+60)*2))+'%';
+  },60);
+  devices();render();
+}
+function stopTest(){
+  if(!test)return;
+  const t=test;test=null;
+  clearInterval(t.timer);t.ctx?.close();
+  if(t.player){t.player.pause();t.player.srcObject=null;}
+  t.stream?.getTracks().forEach(x=>x.stop());
+  S.micTest=false;dot.hidden=!mic;testLevel.style.width='0';
+  applyMute();render();
+}
 const shareBtn=btn(outSel,share),ctlBtn=btn(shareBtn,()=>{
   if(driving){stopGame();driving=false;ctl.send({t:'off'},{target:watching});render();}else ctl.send({t:'ask',v:3},{target:watching});
 });
@@ -84,8 +130,23 @@ async function devices(){
   }
 }
 navigator.mediaDevices.ondevicechange=devices;devices();
-micSel.onchange=async()=>{store.set(':mic',micSel.value);if(mic){stopVoice();await toggleVoice();}};
-outSel.onchange=()=>{store.set(':out',outSel.value);audios.forEach(a=>a.setSinkId(outSel.value).catch(()=>{}));video.setSinkId(outSel.value).catch(()=>{});};
+const getMic=()=>navigator.mediaDevices.getUserMedia({audio:micSel.value?{deviceId:{exact:micSel.value}}:true});
+/* меняем только то, что отправляем: входящий звук друзей не трогаем */
+async function switchMic(){
+  const r=room,want=micSel.value;
+  let s;
+  try{s=await getMic();}catch{toast('Не удалось открыть этот микрофон');return;}
+  if(!mic||room!==r||micSel.value!==want){s.getTracks().forEach(t=>t.stop());return;}
+  [...sending.keys()].forEach(unsend);
+  mic.getTracks().forEach(t=>t.stop());mic=s;
+  peers.forEach((_,id)=>link(id));
+}
+micSel.onchange=()=>{
+  store.set(':mic',micSel.value);
+  if(test){stopTest();startTest();}
+  if(mic)switchMic();
+};
+outSel.onchange=()=>{store.set(':out',outSel.value);audios.forEach(a=>a.setSinkId(outSel.value).catch(()=>{}));test?.player?.setSinkId(outSel.value).catch(()=>{});video.setSinkId(outSel.value).catch(()=>{});};
 
 const video=Object.assign(document.createElement('video'),{autoplay:true,muted:true,hidden:true,tabIndex:0});
 video.style.cssText='width:100%;height:60%;flex:none;background:#000;object-fit:contain';
@@ -358,25 +419,30 @@ function render(jump){
   ctlBtn.hidden=!watching;ctlBtn.textContent=driving?'Отпустить управление':'Попросить управление';
   allowBtn.hidden=!(boss||asker);allowBtn.textContent=boss?'Забрать управление':'Разрешить: '+peers.get(asker)?.name;
   q('Mute').textContent=muted?'Включить микрофон':'Выключить микрофон';
+  testBtn.textContent=test?'⏹ Остановить проверку':'🎧 Проверить микрофон';
+  testBox.hidden=!test?.stream;testNote.hidden=!mic;
 }
 
 /* голос отправляем только тем, кто тоже в голосовом */
 function link(id){
   if(!mic||!peers.get(id)?.voice)return unlink(id);
   if(sending.has(id))return;
-  const s=mic.clone();s.getAudioTracks()[0].enabled=!muted;
+  const s=mic.clone();s.getAudioTracks()[0].enabled=!(muted||test);
   sending.set(id,s);room.addStream(s,{target:id});
 }
-function unlink(id){
+function unsend(id){
   const s=sending.get(id);
   if(s){
     if(peers.has(id))room.removeStream(s,{target:id});
     s.getTracks().forEach(t=>t.stop());sending.delete(id);
   }
+}
+function unlink(id){
+  unsend(id);
   audios.get(id)?.pause();audios.delete(id);
 }
 function stopVoice(){
-  mic?.getTracks().forEach(t=>t.stop());mic=null;muted=false;dot.hidden=true;
+  mic?.getTracks().forEach(t=>t.stop());mic=null;muted=false;dot.hidden=!test?.stream;
   [...sending.keys()].forEach(unlink);
   audios.forEach(a=>a.pause());audios.clear();
 }
@@ -387,7 +453,7 @@ async function toggleVoice(){
     /* пока висит запрос микрофона, остров не сворачиваем и ловим мышь всем окном */
     const r=room, pinned=S.pinned;asking=true;S.pinned=true;hit(true);
     try{
-      const s=await navigator.mediaDevices.getUserMedia({audio:micSel.value?{deviceId:{exact:micSel.value}}:true});
+      const s=await getMic();
       if(room!==r){s.getTracks().forEach(t=>t.stop());return;}
       mic=s;dot.hidden=false;devices();
     }catch{toast('Нет доступа к микрофону. Проверьте настройки конфиденциальности Windows');return;}
@@ -400,7 +466,7 @@ async function toggleVoice(){
 
 async function leave(){
   if(!room)return;
-  offline=false;setWide(false);unshare();unwatch();stopVoice();
+  offline=false;setWide(false);stopTest();unshare();unwatch();stopVoice();
   const r=room;room=null;T.core.invoke('echo_leave');peers.clear();fresh.clear();typers.clear();badge();
   try{await r.leave();}catch{}
 }
@@ -494,7 +560,7 @@ q('Code').onkeydown=e=>{if(e.key==='Enter')q('Join').click();};
 q('Copy').onclick=()=>navigator.clipboard.writeText(code).then(()=>toast('Код комнаты скопирован'),()=>toast('Код: '+code));
 q('Leave').onclick=async()=>{T.core.invoke('echo_forget');localStorage.removeItem('nexora-echo:room');await leave();render();};
 q('Voice').onclick=toggleVoice;
-q('Mute').onclick=()=>{muted=!muted;sending.forEach(s=>{s.getAudioTracks()[0].enabled=!muted;});render();};
+q('Mute').onclick=()=>{muted=!muted;applyMute();render();};
 q('Nick').value=nick;
 q('Nick').onchange=async e=>{
   const n=clean(e.target.value.trim());await ready;
@@ -550,7 +616,7 @@ function setWide(on){
 }
 addEventListener('keydown',e=>{if(e.key==='Escape'&&e.target!==video)setWide(false);},true);
 new MutationObserver(()=>{if(!page.classList.contains('on')||!S.expanded)setWide(false);}).observe(page,{attributes:true,attributeFilter:['class']});
-const shown=()=>{if(seen()&&fresh.has(current))render(true);};
+const shown=()=>{if(test&&!seen())stopTest();if(seen()&&fresh.has(current))render(true);};
 new MutationObserver(shown).observe(island,{attributes:true,attributeFilter:['class']});
 new MutationObserver(()=>{shown();if(seen())q('Msgs').scrollTop=q('Msgs').scrollHeight;}).observe(page,{attributes:true,attributeFilter:['class']});
 
