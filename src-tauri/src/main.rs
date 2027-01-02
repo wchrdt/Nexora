@@ -718,8 +718,13 @@ fn state_save(json: String) -> bool {
 }
 
 #[tauri::command]
-fn state_load() -> String {
-    std::fs::read_to_string(extras::data_dir().join("notes.json")).unwrap_or_default()
+fn state_load() -> std::result::Result<String, String> {
+    match std::fs::read_to_string(extras::data_dir().join("notes.json")) {
+        Ok(s) if s.trim().is_empty() => Err("Empty notes file".into()),
+        Ok(s) => Ok(s),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
+        Err(e) => Err(e.to_string()),
+    }
 }
 
 /* «Стереть все данные»: копия заметок, конфиг VPN с ключами, журналы и копия базы уведомлений */

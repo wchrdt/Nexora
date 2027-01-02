@@ -1298,9 +1298,10 @@ const imgStore=(()=>{
 })();
 const imgSaved=new Set();
 function keepImage(c){imgStore.put(c.id,c.dataUrl).then(()=>{imgSaved.add(c.id);save();}).catch(()=>{});}
+let backupReady=false;
 function nbFlush(){
   clearTimeout(nbTimer);
-  if(wiping||!API||!API.stateSave)return Promise.resolve(false);
+  if(!backupReady||wiping||!API||!API.stateSave)return Promise.resolve(false);
   try{return Promise.resolve(API.stateSave(JSON.stringify({at:S.notesAt||0,notes:S.notes,reminders:S.reminders}))).catch(()=>false);}catch(e){return Promise.resolve(false);}
 }
 function nbSoon(){clearTimeout(nbTimer);nbTimer=setTimeout(nbFlush,300);}
@@ -1333,11 +1334,11 @@ function load(){
     const d=JSON.parse(localStorage.getItem(LS)||'null'); if(!d)return;
     Object.assign(S,d.cfg||{});
     {const m=$('#aiModel'),v=d.cfg&&d.cfg.aiModel;if(v&&[...m.options].some(o=>o.value===v))m.value=v;}
-    if(d.clips)S.clips=d.clips;
-    if(d.tiles)S.tiles=d.tiles.filter(t=>!['record','clean','picker','command'].includes(t));
-    if(d.notes)S.notes=d.notes;
-    if(d.reminders)S.reminders=d.reminders;
-    if(d.ai)S.ai=d.ai.map(m=>m.role==='assistant'&&m.text?{...m,text:m.text.replace(/^Привет! Я Claude внутри острова\./,'Привет! Я AI-помощник внутри острова.')}:m);
+    if(Array.isArray(d.clips))S.clips=d.clips.filter(x=>x&&typeof x==='object');
+    if(Array.isArray(d.tiles))S.tiles=d.tiles.filter(x=>typeof x==='string').filter(t=>!['record','clean','picker','command'].includes(t));
+    if(Array.isArray(d.notes))S.notes=d.notes.filter(x=>x&&typeof x==='object');
+    if(Array.isArray(d.reminders))S.reminders=d.reminders.filter(x=>x&&typeof x==='object');
+    if(Array.isArray(d.ai))S.ai=d.ai.filter(x=>x&&typeof x==='object').map(m=>m.role==='assistant'&&m.text?{...m,text:m.text.replace(/^Привет! Я Claude внутри острова\./,'Привет! Я AI-помощник внутри острова.')}:m);
     S.anthropicKey=d.anthropicKey||'';
     S.qwenKey=d.qwenKey||S.qwenKey;
     if(Array.isArray(d.apps))S.apps=d.apps.slice(0,MAX_APPS);
@@ -1732,7 +1733,7 @@ function renderTab(t){
   if(t==='music'){setMusicSource(S.musicSource||'system');}
   if(t==='notes')renderNotes();
   if(t==='weather'){renderWeather();wxFresh();}
-  if(t==='control'){renderControl();if(typeof pollVpn==='function')pollVpn();}
+  if(t==='control'){renderControl();syncConn();}
   if(t==='settings')renderSettings();
 }
 
@@ -3106,7 +3107,7 @@ function copyClip(id){
 }
 function renderClip(){
   const q=S.clipQ.toLowerCase();
-  let a=S.clips.filter(c=>(c.pin||!q||(c.text||c.title).toLowerCase().includes(q))&&
+  let a=S.clips.filter(c=>(c.pin||!q||String(c.text||c.title||'').toLowerCase().includes(q))&&
     (S.clipFilter==='all'||(S.clipFilter==='pin'?c.pin:c.type===S.clipFilter)));
   a.sort((x,y)=>(y.pin-x.pin)||(y.at-x.at));
   $('#clipList').innerHTML=a.length?a.map(c=>`<div class="clip-row ${c.pin?'pin':''}" data-clip="${c.id}">
@@ -3417,7 +3418,20 @@ $('#remList').onclick=e=>{const b=e.target.closest('[data-remdel]');if(b){S.remi
 async function notesHydrate(){
   if(!API||!API.stateLoad)return;
   let d=null;
-  try{const t=await API.stateLoad();d=t?JSON.parse(t):null;}catch(e){d=null;}
+  try{
+    const t=await API.stateLoad();
+    if(typeof t!=='string')throw new Error('state_load');
+    if(t){
+      d=JSON.parse(t);
+      const valid=a=>Array.isArray(a)&&a.every(x=>x&&typeof x==='object'&&!Array.isArray(x));
+      if(!d||!valid(d.notes)||(d.reminders!==undefined&&!valid(d.reminders))||!Number.isFinite(Number(d.at??0)))throw new Error('state format');
+    }
+  }catch(e){
+    toast('Не удалось прочитать копию заметок. Запись в файл приостановлена до перезапуска.');
+    return;
+  }
+  if(wiping)return;
+  backupReady=true;
   if(d&&Array.isArray(d.notes)&&(+d.at||0)>(+S.notesAt||0)){
     S.notes=d.notes;if(Array.isArray(d.reminders))S.reminders=d.reminders;S.notesAt=+d.at;
     S.noteId=S.notes[0]?.id||null;renderNotes();save();
@@ -3927,13 +3941,13 @@ function openPalette(){hit(true);$('#palette').classList.add('open');$('#palette
 function closePalette(){$('#palette').classList.remove('open');hit(S.expanded);}
 function renderPalette(q){
   const list=COMMANDS.filter(c=>c[1].toLowerCase().includes(q.toLowerCase()));
-  const extra=S.clips.filter(c=>(c.text||c.title).toLowerCase().includes(q.toLowerCase())).slice(0,4).map(c=>['📋',c.title,()=>copyClip(c.id)]);
+  const extra=S.clips.filter(c=>String(c.text||c.title||'').toLowerCase().includes(q.toLowerCase())).slice(0,4).map(c=>['📋',c.title,()=>copyClip(c.id)]);
   $('#paletteResults').innerHTML=[...list,...extra].map((c,i)=>`<div class="presult ${i===0?'on':''}" data-pc="${i}"><span class="em">${c[0]}</span><span class="t">${esc(c[1])}</span><span class="s">Enter</span></div>`).join('');
   $('#paletteResults').dataset.count=list.length+extra.length;
 }
 $('#paletteInput').oninput=e=>renderPalette(e.target.value);
 $('#paletteInput').onkeydown=e=>{if(e.key==='Enter'){const first=$('.presult.on');if(first)first.click();}if(e.key==='Escape')closePalette();};
-$('#paletteResults').onclick=e=>{const r=e.target.closest('[data-pc]');if(r){const q=$('#paletteInput').value;const list=COMMANDS.filter(c=>c[1].toLowerCase().includes(q.toLowerCase()));const extra=S.clips.filter(c=>(c.text||c.title).toLowerCase().includes(q.toLowerCase())).slice(0,4).map(c=>['📋',c.title,()=>copyClip(c.id)]);[...list,...extra][+r.dataset.pc][2]();closePalette();}};
+$('#paletteResults').onclick=e=>{const r=e.target.closest('[data-pc]');if(r){const q=$('#paletteInput').value;const list=COMMANDS.filter(c=>c[1].toLowerCase().includes(q.toLowerCase()));const extra=S.clips.filter(c=>String(c.text||c.title||'').toLowerCase().includes(q.toLowerCase())).slice(0,4).map(c=>['📋',c.title,()=>copyClip(c.id)]);[...list,...extra][+r.dataset.pc][2]();closePalette();}};
 
 /* ---------- скриншот ---------- */
 let shotImg=null,shotRect=null,shotTool='select',shotColor='#ff4d6a',shotShapes=[],shotDrag=null;

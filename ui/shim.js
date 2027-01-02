@@ -870,7 +870,7 @@ return (Date.now()-window.__t0>9000)?JSON.stringify({d:''}):'';
     /* резервная копия заметок в файл (переживает принудительное закрытие и выключение ПК) */
     stateWipe: () => inv('state_wipe'),
     stateSave: json => inv('state_save', { json: String(json || '') }),
-    stateLoad: async () => { const r = await inv('state_load'); return typeof r === 'string' ? r : ''; },
+    stateLoad: async () => { const r = await inv('state_load'); return typeof r === 'string' ? r : null; },
     /* удаление приложения штатным деинсталлятором */
     uninstall: () => T.core.invoke('uninstall_app').then(() => ({ ok: true })).catch(e => ({ ok: false, err: String((e && e.message) || e) })),
     /* уведомления Windows: звонки Discord и сообщения Telegram */

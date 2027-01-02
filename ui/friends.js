@@ -132,7 +132,7 @@ function end(remote){
 }
 document.head.append(E('style','',`
 .nx-sw{display:flex;gap:6px;margin-bottom:8px}.nx-sw button,.fr button,.nx-ring button{border:0;border-radius:99px;padding:7px 14px;background:var(--card2);color:inherit;cursor:pointer;font:inherit}
-[data-page="echo"].frm>:not(.nx-sw):not(.fr){display:none!important}[data-page="echo"]:not(.frm)>.fr{display:none}
+
 .fr{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:6px}.fr input{border:0;border-radius:99px;padding:9px 14px;background:var(--card2);color:inherit}
 .fr-row{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:99px;background:var(--card2)}.fr-row span{flex:1}.fr-row.off{opacity:.5}
 .av{width:34px;height:34px;flex:none;border-radius:50%;display:grid;place-items:center;font-style:normal;background:#8883}.on>.av,.nx-ring .av{box-shadow:0 0 0 2px var(--green)}
@@ -208,7 +208,7 @@ nick.className=bio.className='inp';
 const card=(title,...items)=>{const c=E('div','card');c.append(E('h3','',title),...items);return c;};
 cfg.append(card('Профиль',me,nick,bio),card('Микрофон и звук',...window.nxAudioUI,nxV.gate()),card('Мелодия звонка',tones));
 page.append(cfg);page.querySelector('#nxNick').hidden=true;drawFace();
-document.head.append(E('style','','[data-page="echo"].cfg>:not(.nx-sw):not(.nx-cfg),[data-page="echo"]:not(.cfg)>.nx-cfg{display:none!important}.nx-cfg{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:10px}.nx-cfg .card{display:flex;flex-direction:column;gap:8px;flex:none}.nx-cfg .nx-sw{margin:0;flex-wrap:wrap;align-items:center}.nx-cfg .nx-sw button{border:0;border-radius:99px;padding:7px 14px;background:var(--card2);color:inherit;cursor:pointer;font:inherit}'));
+document.head.append(E('style','','.nx-cfg{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:10px}.nx-cfg .card{display:flex;flex-direction:column;gap:8px;flex:none}.nx-cfg .nx-sw{margin:0;flex-wrap:wrap;align-items:center}.nx-cfg .nx-sw button{border:0;border-radius:99px;padding:7px 14px;background:var(--card2);color:inherit;cursor:pointer;font:inherit}'));
 function drawBar(){
   bar.hidden=!call;island.classList.toggle('ringing',!!call);if(!call)return;
   const s=Math.floor((Date.now()-call.since)/1000),st=call.state==='in'?'вам звонит':call.state==='out'?'вызов…':Math.floor(s/60)+':'+String(s%60).padStart(2,'0');

@@ -403,7 +403,7 @@ function incoming(m){
   render();
 }
 function render(jump){
-  hold();
+  updateChatHold();
   q('Lobby').style.display=room?'none':'';
   q('App').style.display=room?'flex':'none';
   testBtn.textContent=test?'⏹ Остановить проверку':'🎧 Проверить микрофон';
@@ -662,7 +662,7 @@ function setWide(on){
 }
 addEventListener('keydown',e=>{if(e.key==='Escape'&&e.target!==video)setWide(false);},true);
 new MutationObserver(()=>{if(!page.classList.contains('on')||!S.expanded)setWide(false);}).observe(page,{attributes:true,attributeFilter:['class']});
-const shown=()=>{hold();if(test&&(!S.expanded||S.tab!=='echo'))stopTest();if(seen()&&fresh.has(current))render(true);};
+const shown=()=>{updateChatHold();if(test&&(!S.expanded||S.tab!=='echo'))stopTest();if(seen()&&fresh.has(current))render(true);};
 new MutationObserver(shown).observe(island,{attributes:true,attributeFilter:['class']});
 new MutationObserver(()=>{shown();if(seen())q('Msgs').scrollTop=q('Msgs').scrollHeight;}).observe(page,{attributes:true,attributeFilter:['class']});
 
@@ -695,7 +695,7 @@ RTCPeerConnection.prototype.addTrack=function(track,...streams){
 
 let file,reply=null,rec=null;
 const players=new Map(),chatOpen=()=>!!room&&seen()&&!page.classList.contains('frm')&&!page.classList.contains('cfg');
-function hold(){S.chatHold=chatOpen();}
+function updateChatHold(){S.chatHold=chatOpen();}
 function body(m,log,stick){
   const u=m.img;if(!u)return rich(m.text);
   if(u.startsWith('data:image/'))return Object.assign(new Image(),{src:u,onload:()=>{if(stick)log.scrollTop=log.scrollHeight;}});
