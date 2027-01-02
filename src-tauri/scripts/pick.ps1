@@ -43,6 +43,18 @@ elseif ($op -eq 'sound') {
   }
   $owner.Dispose()
 }
+elseif ($op -eq 'open') {
+  $owner = New-Owner
+  $d = New-Object System.Windows.Forms.OpenFileDialog
+  $d.Title = 'Выбери файл'
+  $d.Filter = if ($env:ISL_KIND -eq 'image') { 'Картинки|*.png;*.jpg;*.jpeg;*.gif;*.bmp;*.webp' } elseif ($env:ISL_KIND -eq 'audio') { 'Аудио|*.mp3;*.wav;*.ogg;*.m4a;*.aac;*.flac' } else { 'Все файлы|*.*' }
+  if ($d.ShowDialog($owner) -eq [System.Windows.Forms.DialogResult]::OK) {
+    $src = Get-Item -LiteralPath $d.FileName
+    if ($src.Length -gt 15MB) { [Console]::Out.Write('ERR:Файл больше 15 МБ') }
+    else { [Console]::Out.Write($src.Name + "`n" + [Convert]::ToBase64String([IO.File]::ReadAllBytes($src.FullName))) }
+  }
+  $owner.Dispose()
+}
 elseif ($op -eq 'soundread') {
   $f = Get-ChildItem -Path $soundDir -Filter 'open.*' -ErrorAction SilentlyContinue | Select-Object -First 1
   if ($f) {

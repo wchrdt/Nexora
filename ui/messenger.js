@@ -75,7 +75,7 @@ const add=(e,after)=>{after.after(e);return e;};
 const btn=(after,fn)=>{const b=add(el('button','','btn sm'),after);b.onclick=fn;return b;};
 const sel=()=>add(Object.assign(document.createElement('select'),{className:'inp'}),q('Mute'));
 const outSel=sel(),micSel=sel();
-const vrSel=sel();vrSel.append(...['Общая','Игры','Музыка','Тихая'].map(n=>new Option('Голосовая: '+n,n)));q('Mute').after(nxV.gate());
+const vrSel=sel();vrSel.append(...['Общая','Игры','Музыка','Тихая'].map(n=>new Option('Голосовая: '+n,n)));
 vrSel.onchange=async()=>{if(room){await sayHello();peers.forEach((_,id)=>link(id));render();}};
 /* проверка микрофона: слышим себя в выбранных динамиках; в голосовой в это время ничего не уходит */
 let test=null;
@@ -397,6 +397,8 @@ function render(jump){
   hold();
   q('Lobby').style.display=room?'none':'';
   q('App').style.display=room?'flex':'none';
+  testBtn.textContent=test?'⏹ Остановить проверку':'🎧 Проверить микрофон';
+  testBox.hidden=!test?.stream;testNote.hidden=!mic;
   if(!room)return;
   if(seen()){fresh.delete(current);badge();}
   q('Channels').replaceChildren(...[...channels].map(c=>{
@@ -426,8 +428,6 @@ function render(jump){
   ctlBtn.hidden=!watching;ctlBtn.textContent=driving?'Отпустить управление':'Попросить управление';
   allowBtn.hidden=!(boss||asker);allowBtn.textContent=boss?'Забрать управление':'Разрешить: '+peers.get(asker)?.name;
   q('Mute').textContent=muted?'Включить микрофон':'Выключить микрофон';
-  testBtn.textContent=test?'⏹ Остановить проверку':'🎧 Проверить микрофон';
-  testBox.hidden=!test?.stream;testNote.hidden=!mic;
 }
 
 /* пинг: связь прямая, поэтому ваш пинг до собеседника равен его пингу до вас; у «(вы)» — средний по всем */
@@ -676,7 +676,7 @@ RTCPeerConnection.prototype.addTrack=function(track,...streams){
 };
 
 let file,reply=null,rec=null;
-const players=new Map(),chatOpen=()=>!!room&&seen()&&!page.classList.contains('frm');
+const players=new Map(),chatOpen=()=>!!room&&seen()&&!page.classList.contains('frm')&&!page.classList.contains('cfg');
 function hold(){S.chatHold=chatOpen();}
 function body(m,log,stick){
   const u=m.img;if(!u)return rich(m.text);
@@ -719,7 +719,7 @@ addEventListener('drop',e=>{
   if(!hasFiles(e))return;e.preventDefault();
   if(chatOpen())[...e.dataTransfer.files].forEach(f=>sendFile(f));else if(!window.nxDmDrop?.([...e.dataTransfer.files]))toast('Сначала откройте чат в Хабе');
 });
-island.addEventListener('dragenter',e=>{if(hasFiles(e)&&!S.expanded&&(window.nxDmOpen?.()||room)){if(!window.nxDmOpen?.())page.classList.remove('frm');expand('echo');}});
+island.addEventListener('dragenter',e=>{if(hasFiles(e)&&!S.expanded&&(window.nxDmOpen?.()||room)){if(!window.nxDmOpen?.())page.classList.remove('frm','cfg');expand('echo');}});
 addEventListener('keydown',e=>{
   if(e.key!=='Escape')return;
   if(reply){e.stopImmediatePropagation();setReply(null);}
@@ -727,6 +727,7 @@ addEventListener('keydown',e=>{
 },true);
 page.appendChild(el('style','.nx-quote{border-left:3px solid var(--green);padding-left:8px;opacity:.65}.nx-re{border:0;background:none;color:inherit;opacity:0;cursor:pointer}.nx-msg:hover .nx-re,.nx-re:focus{opacity:.7}.nx-msg audio{display:block;height:34px}'));
 window.nxOpenRoom=join;
+window.nxAudioUI=[micSel,outSel,testBtn,testBox];window.nxStopTest=stopTest;
 window.nxShareProfile=()=>{if(room){sayHello();render();}};
 setInterval(()=>{
   const open=nxV.open(mic);

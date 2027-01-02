@@ -142,19 +142,29 @@ document.head.append(E('style','',`
 .nx-ring .yes,.fr .yes{background:var(--green);color:#000}.nx-ring .no{background:var(--red);color:#fff}
 .island.ringing:not(.expanded){width:min(620px,94vw)!important;height:70px!important}.island.ringing:not(.expanded) .pill{visibility:hidden}
 .island.ringing.expanded .nx-ring{inset:52px 24px auto auto;width:min(600px,90%);height:58px;border-radius:99px;background:#111d}`));
-const picker=i=>{const p=S.pinned;S.pinned=true;i.oncancel=()=>S.pinned=p;addEventListener('focus',()=>S.pinned=p,{once:true});i.click();};
+const MIME={png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg',gif:'image/gif',webp:'image/webp',bmp:'image/bmp',mp3:'audio/mpeg',wav:'audio/wav',ogg:'audio/ogg',m4a:'audio/mp4',aac:'audio/aac',flac:'audio/flac'};
+let picking=false;
+/* системный диалог: на время выбора окно острова перестаёт быть поверх всех */
+async function picker(take,kind){
+  if(picking)return;picking=true;const p=S.pinned;S.pinned=true;
+  try{
+    const r=await API.fileOpen(kind);
+    if(r?.err)toast(r.err);
+    else if(r)await take(new File([un(r.b64)],r.name,{type:MIME[r.name.split('.').pop().toLowerCase()]||'application/octet-stream'}));
+  }catch{toast('Не удалось прочитать файл');}finally{S.pinned=p;picking=false;}
+}
 const box=E('div','fr'),sw=E('div','nx-sw'),bar=E('div','nx-ring');bar.hidden=true;
-const tab=on=>page.classList.toggle('frm',on);
+const tab=(on,cfg=false)=>{page.classList.toggle('frm',on);page.classList.toggle('cfg',cfg);if(!cfg)window.nxStopTest?.();};
 const friendsTab=E('button','','Друзья',()=>tab(true));
-sw.append(friendsTab,E('button','','Комнаты',()=>tab(false)));
+sw.append(friendsTab,E('button','','Комнаты',()=>tab(false)),E('button','','⚙ Настройки',()=>tab(false,true)));
 page.prepend(sw,box);tab(true);island.append(bar);
 const nick=E('input',''),add=E('input','');nick.placeholder='Ваш ник (Enter)';add.placeholder='Отправить заявку в друзья по нику (Enter)';
 async function claim(){const n=get('nick','');if(n)await api('',{method:'POST',body:JSON.stringify({key:n.toLowerCase(),nick:n,pk})}).catch(()=>{});}
-nick.onchange=async()=>{const old=page.querySelector('#nxNick');old.value=nick.value;await old.onchange({target:old});nick.value=get('nick','');resend();};
+nick.onchange=async()=>{const old=page.querySelector('#nxNick');old.value=nick.value;await old.onchange({target:old});nick.value=get('nick','');drawFace();resend();};
 add.onkeydown=async e=>{
   if(e.key!=='Enter'||!post)return;
   const n=add.value.trim();if(!n)return;
-  if(!get('nick',''))return toast('Сначала укажите свой ник');
+  if(!get('nick',''))return toast('Сначала укажите ник во вкладке «Настройки»');
   try{const [row]=await(await api('?select=pk&key=eq.'+encodeURIComponent(n.toLowerCase()))).json();
     if(!row||row.pk===pk)return toast(row?'Это вы':'Такого ника нет');
     if(friends.some(f=>f.pk===row.pk))return toast('Уже у вас в друзьях');
@@ -166,24 +176,21 @@ add.onkeydown=async e=>{
   }catch{toast('Сервер ников недоступен');}
 };
 const list=E('div','fr');
-const pick=E('input','');pick.type='file';pick.accept='audio/*';pick.hidden=true;
-pick.onchange=()=>{
-  const x=pick.files[0];pick.value='';if(!x)return;
+const pick={};
+pick.take=x=>{
   if(x.size>15e6)return toast('Мелодия должна быть до 15 МБ');
   const r=new FileReader();r.onload=async()=>{try{await ringDb(r.result);ringUrl=r.result;toast('Звонок установлен: '+x.name);}catch{toast('Не удалось сохранить мелодию');}};r.readAsDataURL(x);
 };
 const tones=E('div','nx-sw');
-tones.append(E('button','','Свой звонок',()=>picker(pick)),E('button','','По умолчанию',()=>{ringDb('');ringUrl='';set('ringtone','');toast('Стандартный звонок');}),E('button','','Прослушать',()=>{
+tones.append(E('button','','Свой звонок',()=>picker(pick.take,'audio')),E('button','','По умолчанию',()=>{ringDb('');ringUrl='';set('ringtone','');toast('Стандартный звонок');}),E('button','','Прослушать',()=>{
   if(preview){preview.pause();preview=null;return;}
   const u=ringUrl;if(!u)return beep(true);
   preview=new Audio(u);preview.onended=()=>preview=null;preview.play().catch(()=>toast('Этот файл не воспроизводится'));
-}),pick);
-const av=E('input','');av.type='file';av.accept='image/*';av.hidden=true;
-av.onchange=async()=>{const x=av.files[0];av.value='';if(!x)return;const b=await createImageBitmap(x),c=document.createElement('canvas'),s=Math.min(b.width,b.height);c.width=c.height=96;c.getContext('2d').drawImage(b,(b.width-s)/2,(b.height-s)/2,s,s,0,0,96,96);set('ava',c.toDataURL('image/jpeg',.8));shareProfile();};
+}));
+const av={};
+av.take=async x=>{const b=await createImageBitmap(x),c=document.createElement('canvas'),s=Math.min(b.width,b.height);c.width=c.height=96;c.getContext('2d').drawImage(b,(b.width-s)/2,(b.height-s)/2,s,s,0,0,96,96);set('ava',c.toDataURL('image/jpeg',.8));shareProfile();};
 const bio=E('input','');bio.placeholder='О себе (Enter)';bio.maxLength=120;bio.value=get('bio','');bio.onchange=()=>{set('bio',bio.value);shareProfile();};
-const me=E('div','nx-sw');me.append(E('button','','Моя аватарка',()=>picker(av)),av,nxV.gate());
 const panel=E('div','fr'),title=E('button','','',()=>openDm(null)),msgs=E('div','fr'),inp=E('input','');panel.hidden=true;inp.placeholder='Сообщение (Enter)';inp.maxLength=2000;
-const fileIn=E('input','');fileIn.type='file';fileIn.hidden=true;fileIn.onchange=()=>{const x=fileIn.files[0];fileIn.value='';if(x)sendDmFile(x);};
 const recBtn=E('button','','🎤',async()=>{
   if(rec)return rec.stop();if(asking||!dm)return;asking=true;const f=dm,s=await mic();asking=false;
   if(!s||dm!==f)return s?.getTracks().forEach(t=>t.stop());
@@ -193,9 +200,17 @@ const recBtn=E('button','','🎤',async()=>{
   r.start();recBtn.textContent='⏹ Отправить';
 });
 inp.onpaste=e=>{const x=e.clipboardData.files[0];if(x){e.preventDefault();sendDmFile(x);}};
-const row2=E('div','nx-sw');inp.style.flex='1';row2.append(inp,E('button','','📎',()=>picker(fileIn)),recBtn,fileIn);panel.append(title,msgs,row2);
+const row2=E('div','nx-sw');inp.style.flex='1';row2.append(inp,E('button','','📎',()=>{const f=dm;picker(x=>sendDmFile(x,x.name,f),'any');}),recBtn);panel.append(title,msgs,row2);
 inp.onkeydown=e=>{const text=inp.value.trim();if(e.key!=='Enter'||!text||!dm)return;const h=log(dm);h.push({id:crypto.randomUUID(),text,at:Date.now(),me:1,p:1});if(!saveLog(dm,h))return;inp.value='';flush(dm);openDm(dm);};
-box.append(nick,bio,me,add,tones,list,panel);
+box.append(add,list,panel);
+const face=E('span',''),me=E('div','nx-sw'),cfg=E('div','nx-cfg');
+const drawFace=()=>face.replaceChildren(nxV.ava(get('nick','?'),get('ava',''),44));
+me.append(face,E('button','','Моя аватарка',()=>picker(av.take,'image')));
+nick.className=bio.className='inp';
+const card=(title,...items)=>{const c=E('div','card');c.append(E('h3','',title),...items);return c;};
+cfg.append(card('Профиль',me,nick,bio),card('Микрофон и звук',...window.nxAudioUI,nxV.gate()),card('Мелодия звонка',tones));
+page.append(cfg);page.querySelector('#nxNick').hidden=true;drawFace();
+document.head.append(E('style','','[data-page="echo"].cfg>:not(.nx-sw):not(.nx-cfg),[data-page="echo"]:not(.cfg)>.nx-cfg{display:none!important}.nx-cfg{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:10px}.nx-cfg .card{display:flex;flex-direction:column;gap:8px;flex:none}.nx-cfg .nx-sw{margin:0;flex-wrap:wrap;align-items:center}.nx-cfg .nx-sw button{border:0;border-radius:99px;padding:7px 14px;background:var(--card2);color:inherit;cursor:pointer;font:inherit}'));
 function drawBar(){
   bar.hidden=!call;island.classList.toggle('ringing',!!call);if(!call)return;
   const s=Math.floor((Date.now()-call.since)/1000),st=call.state==='in'?'вам звонит':call.state==='out'?'вызов…':Math.floor(s/60)+':'+String(s%60).padStart(2,'0');
@@ -278,7 +293,7 @@ let rec=null,recFor=null,asking=false;
 window.nxDmOpen=()=>!!dm&&page.classList.contains('frm');
 window.nxDmDrop=a=>{if(!nxDmOpen()||!S.expanded||S.tab!=='echo')return false;a.forEach(x=>sendDmFile(x));return true;};
 const profile=f=>f.peer&&f.sig.send({t:'prof',a:get('ava',''),d:get('bio','')},{target:f.peer});
-const shareProfile=()=>{friends.forEach(profile);window.nxShareProfile?.();toast('Профиль сохранён');};
+const shareProfile=()=>{friends.forEach(profile);window.nxShareProfile?.();drawFace();toast('Профиль сохранён');};
 function ava(f){const i=E('i','av',f.n[0].toUpperCase());if(f.a){i.textContent='';i.style.background='center/cover url("'+f.a+'")';}return i;}
 function openDm(f){
   if(rec&&f!==recFor){rec.drop=true;rec.stop();}
@@ -295,7 +310,7 @@ setInterval(()=>{
   const i=bar.querySelector('.av');if(i)i.style.outline=nxV.level(c.audio.srcObject)>-50?'3px solid var(--green)':'none';
 },100);
 (async()=>{
-  nick.value=get('nick','');
+  nick.value=get('nick','');drawFace();
   for(let i=0;i<20&&!keys;i++){
     await new Promise(r=>setTimeout(r,500));
     keys=await new Promise(ok=>{const o=indexedDB.open('nexora-id');o.onsuccess=()=>{try{const q=o.result.transaction('k').objectStore('k').get(1);q.onsuccess=()=>ok(q.result);}catch{ok();}};});

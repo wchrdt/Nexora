@@ -710,6 +710,14 @@ return (Date.now()-window.__t0>9000)?JSON.stringify({d:''}):'';
   }
 
   /* ---------- свой звук при открытии ---------- */
+  async function fileOpen(kind) {
+    const r = await ps('pick', { ISL_OP: 'open', ISL_KIND: kind }, { dialog: true, timeout_ms: 600000 });
+    const t = String((r && r.out) || '');
+    if (!t) return r && r.ok ? null : { err: 'Не удалось открыть окно выбора файла' };
+    if (t.startsWith('ERR:')) return { err: t.slice(4) };
+    const i = t.indexOf('\n');
+    return { name: t.slice(0, i), b64: t.slice(i + 1).trim() };
+  }
   async function soundPick() {
     const r = await ps('pick', { ISL_OP: 'sound' }, { dialog: true, timeout_ms: 600000 });
     const t = String((r && r.out) || '').trim();
@@ -796,6 +804,7 @@ return (Date.now()-window.__t0>9000)?JSON.stringify({d:''}):'';
     hkSet: m => inv('hk_set', { map: m || {} }),
     mousePause: v => inv('mouse_pause', { v: !!v }),
     autoHide: v => inv('auto_hide_set', { v: !!v }),
+    fileOpen,
     soundPick,
     soundRead,
     soundClear,
